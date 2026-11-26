@@ -245,8 +245,13 @@ async function loadWarnings(
     };
     contentWarningsResponse.parse(match);
     return match;
-  } catch {
+  } catch (error) {
     signal.throwIfAborted();
+    console.error("Content warning source lookup failed:", {
+      title: book.title,
+      sourceUrl,
+      error,
+    });
     // PromiseCache evicts rejected loads so source failures can be tried again.
     throw new WarningSourceError(sourceUrl);
   }

@@ -18,10 +18,9 @@ export async function loadSession(
   const token: unknown = req.cookies?.[SESSION_COOKIE];
   if (typeof token !== "string") return next();
 
-  const { session, user } = await validateSessionToken(token);
+  const { session, user, extended } = await validateSessionToken(token);
   if (session) {
-    // extend session if validateSessionToken extended session
-    setSessionCookie(res, token, session.expiresAt);
+    if (extended) setSessionCookie(res, token, session.expiresAt);
   } else {
     clearSessionCookie(res);
   }
@@ -31,8 +30,8 @@ export async function loadSession(
   next();
 }
 
-// runs on any route that needs you to be logged in
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
   if (!res.locals.user) {
     res.status(401).json({ error: "Not logged in" });
     return;

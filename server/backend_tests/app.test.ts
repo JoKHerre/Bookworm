@@ -33,3 +33,13 @@ test("REF-01-T-2 an oversized body says so", async () => {
   assert.equal(response.status, 413);
   assert.deepEqual(await response.json(), { error: "Payload Too Large" });
 });
+
+test("sets security headers and returns JSON 404 for unknown API routes", async () => {
+  const response = await fetch(`${baseUrl}/api/does-not-exist`);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "Not found" });
+  assert.equal(response.headers.get("x-powered-by"), null);
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("x-frame-options"), "DENY");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+});

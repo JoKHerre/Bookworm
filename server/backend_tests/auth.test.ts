@@ -340,3 +340,28 @@ test("ACC-03-T-4 can log back in after logging out", async () => {
   assert.equal(res.status, 200);
   assert.equal((await me(sessionToken(res))).status, 200);
 });
+
+test("verifyPassword rejects malformed hex without throwing", async () => {
+  assert.equal(await verifyPassword(PASSWORD, "a:zzzz"), false);
+  assert.equal(await verifyPassword(PASSWORD, "abcd:efgh:1234"), false);
+});
+
+test("/me does not re-emit Set-Cookie when the session was not extended", async () => {
+  const { token } = await register();
+  const res = await me(token);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.getSetCookie().length, 0);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+});
+
+test("registering while logged in invalidates the previous session", async () => {
+  const { token: oldToken } = await register();
+  const res = await post(
+    "/register",
+    { email: uniqueEmail(), password: PASSWORD },
+    oldToken,
+  );
+  assert.equal(res.status, 201);
+  assert.equal((await me(oldToken)).status, 401);
+  assert.equal((await me(sessionToken(res))).status, 200);
+});

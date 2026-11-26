@@ -50,6 +50,10 @@ export class PromiseCache<V> {
     });
   }
 
+  delete(key: string) {
+    this.#entries.delete(key);
+  }
+
   clear() {
     this.#entries.clear();
   }
@@ -76,6 +80,7 @@ export class PromiseCache<V> {
     entry.value.then(
       () => {
         entry.settled = true;
+        entry.expiresAt = Date.now() + this.#ttlMs;
       },
       () => {
         entry.settled = true;

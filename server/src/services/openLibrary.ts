@@ -91,6 +91,7 @@ async function fetchOpenLibrary<T extends z.ZodType>(
   signal?: AbortSignal,
 ): Promise<z.infer<T>> {
   const response = await fetch(`${BASE_URL}${path}`, {
+    headers: { "User-Agent": "Bookworm" },
     signal: signal
       ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
       : AbortSignal.timeout(10000),
@@ -112,6 +113,7 @@ async function searchOpenLibraryQuery(
   query: string,
   limit: number,
   page = 1,
+  signal?: AbortSignal,
 ): Promise<BookSearchResponse> {
   const params = new URLSearchParams({
     q: query,
@@ -123,6 +125,7 @@ async function searchOpenLibraryQuery(
   const data = await fetchOpenLibrary(
     `/search.json?${params.toString()}`,
     openLibrarySearchResponse,
+    signal,
   );
 
   return {
@@ -141,6 +144,7 @@ function genreSubject(genre: BookGenre): string {
 export function searchOpenLibrary(
   query: BookSearchQuery,
   excludedGenres: BookGenre[] = [],
+  signal?: AbortSignal,
 ): Promise<BookSearchResponse> {
   const constraints: string[] = [];
 
@@ -174,7 +178,12 @@ export function searchOpenLibrary(
   const filteredQuery = constraints.length
     ? `(${q}) AND ${constraints.join(" AND ")}`
     : q;
-  return searchOpenLibraryQuery(filteredQuery, SEARCH_PAGE_SIZE, query.page);
+  return searchOpenLibraryQuery(
+    filteredQuery,
+    SEARCH_PAGE_SIZE,
+    query.page,
+    signal,
+  );
 }
 
 const openLibraryQuerySpecialCharacters = new Set('+-&|!(){}[]^"~*?:\\/');
@@ -204,8 +213,9 @@ function toSuggestionQuery(query: string): string {
 
 export async function searchOpenLibrarySuggestions(
   query: string,
+  signal?: AbortSignal,
 ): Promise<BookSearchResponse> {
-  return searchOpenLibraryQuery(toSuggestionQuery(query), 5).then(
+  return searchOpenLibraryQuery(toSuggestionQuery(query), 5, 1, signal).then(
     (results) => ({
       ...results,
       books: results.books.slice(0, 5),
@@ -231,7 +241,7 @@ export async function getSimilarBooks(
 
   try {
     const work = await getWork(key, requestSignal);
-    if (work.key !== key || !work.title.trim()) {
+    if (!work.title.trim()) {
       throw new OpenLibraryError("Invalid source work", 502);
     }
 
@@ -263,7 +273,7 @@ export async function getSimilarBooks(
     }
 
     return similarBooksResponse.parse({
-      books: rankSimilarBooks(key, profile, data.docs),
+      books: rankSimilarBooks(new Set([key, work.key]), profile, data.docs),
     });
   } finally {
     clearTimeout(timeout);
@@ -376,7 +386,12 @@ function getWork(key: string, signal?: AbortSignal) {
           openLibraryWorkRecord,
           shared,
         );
-        if (!("location" in record)) return record;
+        if (!("location" in record)) {
+          if (record.key !== current) {
+            throw new OpenLibraryError("Unexpected work key", 502);
+          }
+          return record;
+        }
         current = openLibraryWorkKey.parse(record.location);
       }
       throw new OpenLibraryError(`Too many redirects from ${key}`, 502);
@@ -529,13 +544,14 @@ export async function getBookDetails(
       )
     : [];
 
+  const covers = work.covers?.filter((id) => Number.isInteger(id) && id > 0);
   return {
     key: work.key,
     authors: authors.filter((name): name is string => Boolean(name)),
     title: work.title,
     description: work.description,
     first_publish_date: work.first_publish_date,
-    covers: work.covers,
+    covers: covers?.length ? covers : undefined,
     subjects: work.subjects,
     tags: toTags(work.subjects),
   };

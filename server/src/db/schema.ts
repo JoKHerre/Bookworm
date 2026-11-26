@@ -36,8 +36,10 @@ export const sessions = pgTable(
       mode: "date",
     }).notNull(),
   },
-  //indexes userId
-  (t) => [index("session_user_id_idx").on(t.userId)],
+  (t) => [
+    index("session_user_id_idx").on(t.userId),
+    index("session_expires_at_idx").on(t.expiresAt),
+  ],
 );
 
 // define the allowed reading status values for user's saved books

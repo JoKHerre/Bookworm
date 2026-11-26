@@ -15,12 +15,48 @@ import {
 
 const MATERIAL_FORMAT_SELECTOR =
   'img.c-title-detail-formats__img[src*="/formats/"][alt]';
-export const CATALOG_REQUEST_TIMEOUT_MS = 5000;
-export const TITLESEARCH_REQUEST_TIMEOUT_MS = 20_000;
-// searching by title requires a longer timeout window based on local testing
+const CATALOG_ORIGIN = new URL(BASE).origin;
+const CATALOG_REQUEST_TIMEOUT_MS = 5000;
+const TITLESEARCH_REQUEST_TIMEOUT_MS = 20_000;
+const FORBIDDEN_BRANCH_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 
 type Branches = Availability["branches"];
 type Match = Omit<Availability, "branches">;
+
+function clean(s: string) {
+  return s.replace(/\s+/g, " ").trim();
+}
+
+function createCatalogGetter(requestSignalFor: () => AbortSignal) {
+  const fetchc = makeFetchCookie(fetch);
+  return async (
+    path: string,
+    params: Record<string, string | number>,
+    xhr = false,
+  ) => {
+    const url = new URL(path, BASE);
+    for (const [k, v] of Object.entries(params)) {
+      url.searchParams.set(k, String(v));
+    }
+    const headers: Record<string, string> = {
+      "User-Agent": "Mozilla/5.0",
+    };
+    if (xhr) headers["X-Requested-With"] = "XMLHttpRequest";
+    const res = await fetchc(url.toString(), {
+      headers,
+      signal: requestSignalFor(),
+    });
+    if (!res.ok) throw new Error(`${path} -> HTTP ${res.status}`);
+    if (new URL(res.url).origin !== CATALOG_ORIGIN) {
+      throw new Error("Unexpected library catalog redirect");
+    }
+    return { text: await res.text(), url: res.url };
+  };
+}
 
 export async function checkIsbnAvailability(
   isbn: string,
@@ -30,30 +66,10 @@ export async function checkIsbnAvailability(
   if (!term) throw new Error("Provide a valid isbn");
   signal?.throwIfAborted();
 
-  const clean = (s: string) => s.replace(/\s+/g, " ").trim();
-  const fetchc = makeFetchCookie(fetch);
-
-  const get = async (
-    path: string,
-    params: Record<string, string | number>,
-    xhr = false,
-  ) => {
-    const url = new URL(path, BASE);
-    for (const [k, v] of Object.entries(params))
-      url.searchParams.set(k, String(v));
-    const headers: Record<string, string> = {
-      "User-Agent": "Mozilla/5.0",
-    };
-    if (xhr) headers["X-Requested-With"] = "XMLHttpRequest";
+  const get = createCatalogGetter(() => {
     const timeout = AbortSignal.timeout(CATALOG_REQUEST_TIMEOUT_MS);
-    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const res = await fetchc(url.toString(), {
-      headers,
-      signal: requestSignal,
-    });
-    if (!res.ok) throw new Error(`${path} -> HTTP ${res.status}`);
-    return { text: await res.text(), url: res.url };
-  };
+    return signal ? AbortSignal.any([signal, timeout]) : timeout;
+  });
 
   const search = await get("searchresults.aspx", {
     ctx: CTX,
@@ -68,10 +84,6 @@ export async function checkIsbnAvailability(
 
   const searchUrl = new URL(search.url);
   const $search = cheerio.load(search.text);
-
-  if (searchUrl.origin !== new URL(BASE).origin) {
-    throw new Error("Unexpected library catalog redirect");
-  }
 
   const isTitlePage = searchUrl.pathname.toLowerCase().endsWith("/title.aspx");
   let item = $search("html");
@@ -187,7 +199,7 @@ export async function checkIsbnAvailability(
   );
 
   const $ = cheerio.load(text);
-  const branches: Branches = {};
+  const branches: Branches = Object.create(null) as Branches;
   if (!$(".availability__table").length) {
     throw new Error("Unrecognized library catalog availability page");
   }
@@ -197,7 +209,7 @@ export async function checkIsbnAvailability(
     const counts = clean(row.find(".resultsdate").text()).match(
       /^\((\d+) of (\d+) available\)$/,
     );
-    if (!name || !counts) {
+    if (!name || FORBIDDEN_BRANCH_KEYS.has(name) || !counts) {
       throw new Error("Unrecognized library catalog branch availability");
     }
     branches[name] = { available: Number(counts[1]), total: Number(counts[2]) };
@@ -206,7 +218,7 @@ export async function checkIsbnAvailability(
   if (!Object.keys(branches).length && !allowsEmptyBranches) {
     throw new Error("Library catalog did not return branch availability");
   }
-  return availability.parse({ ...match, branches });
+  return availability.parse({ ...match, branches: { ...branches } });
 }
 
 const LIBRARY_SEARCH_MAX_RESULTS = 5;
@@ -220,31 +232,12 @@ export async function searchLibraryByTitle(
   format: BookFormat,
   signal?: AbortSignal,
 ): Promise<TitleSearchResult[]> {
-  const term = title.replace(/\s+/g, " ").trim();
+  const term = clean(title);
   if (!term) throw new Error("Provide a title to search");
   signal?.throwIfAborted();
   const limit = AbortSignal.timeout(TITLESEARCH_REQUEST_TIMEOUT_MS);
-  const clean = (s: string) => s.replace(/\s+/g, " ").trim();
-  const fetchc = makeFetchCookie(fetch);
-
-  const get = async (
-    path: string,
-    params: Record<string, string | number>,
-    xhr = false,
-  ) => {
-    const url = new URL(path, BASE);
-    for (const [k, v] of Object.entries(params))
-      url.searchParams.set(k, String(v));
-    const headers: Record<string, string> = { "User-Agent": "Mozilla/5.0" };
-    if (xhr) headers["X-Requested-With"] = "XMLHttpRequest";
-    const requestSignal = signal ? AbortSignal.any([signal, limit]) : limit;
-    const res = await fetchc(url.toString(), {
-      headers,
-      signal: requestSignal,
-    });
-    if (!res.ok) throw new Error(`${path} -> HTTP ${res.status}`);
-    return { text: await res.text(), url: res.url };
-  };
+  const requestSignal = signal ? AbortSignal.any([signal, limit]) : limit;
+  const get = createCatalogGetter(() => requestSignal);
 
   const search = await get("searchresults.aspx", {
     ctx: CTX,
@@ -258,9 +251,6 @@ export async function searchLibraryByTitle(
   });
 
   const searchUrl = new URL(search.url);
-  if (searchUrl.origin !== new URL(BASE).origin) {
-    throw new Error("Unexpected library catalog redirect");
-  }
   const $search = cheerio.load(search.text);
   const path = searchUrl.pathname.toLowerCase();
 
@@ -309,7 +299,18 @@ export async function searchLibraryByTitle(
     const link = item.find("a.nsm-brief-action-link").first();
     const href = link.attr("href");
     if (!href) continue;
-    const recordUrl = new URL(href, searchUrl);
+    let recordUrl: URL;
+    try {
+      recordUrl = new URL(href, searchUrl);
+    } catch {
+      continue;
+    }
+    if (
+      recordUrl.origin !== searchUrl.origin ||
+      !recordUrl.pathname.toLowerCase().endsWith("/title.aspx")
+    ) {
+      continue;
+    }
     const parsed = titleSearchResult.safeParse({
       bibid: recordUrl.searchParams.get("cn") ?? "",
       title: clean(link.text()),

@@ -33,7 +33,8 @@ ratingsRouter.get(
           eq(bookRatings.userId, res.locals.user!.id),
           bookKey === undefined ? undefined : eq(bookRatings.bookKey, bookKey),
         ),
-      );
+      )
+      .orderBy(bookRatings.id);
 
     res.json({ ratings });
   },

@@ -24,12 +24,13 @@ export function getSimilarityProfile(subjects: string[] = []) {
 }
 
 export function rankSimilarBooks(
-  workKey: string,
+  workKey: string | ReadonlySet<string>,
   source: ReturnType<typeof getSimilarityProfile>,
   docs: unknown[],
 ): BookSearchResult[] {
   if (source.subjects.size === 0) return [];
 
+  const excluded = typeof workKey === "string" ? new Set([workKey]) : workKey;
   const seen = new Set<string>();
   const ranked: { book: BookSearchResult; score: number }[] = [];
 
@@ -38,7 +39,7 @@ export function rankSimilarBooks(
     if (!result) continue;
 
     const { book, subject: rawSubjects } = result;
-    if (book.key === workKey || seen.has(book.key)) continue;
+    if (excluded.has(book.key) || seen.has(book.key)) continue;
 
     const candidateSubjects = normalizeSubjects(rawSubjects);
     const sharedCount = candidateSubjects.filter((subject) =>

@@ -22,6 +22,19 @@ import { recommendationsRouter } from "./routes/recommendations.ts";
 export function createApp(): Express {
   const app = express();
 
+  app.disable("x-powered-by");
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
+
+  app.get("/api/health", async (_req: Request, res: Response) => {
+    await db.execute(sql`select 1`);
+    res.json({ ok: true });
+  });
+
   app.use(express.json());
   app.use(cookieParser());
   app.use(loadSession);
@@ -33,17 +46,20 @@ export function createApp(): Express {
   app.use("/api/interests", interestsRouter);
   app.use("/api/recommendations", recommendationsRouter);
 
-  app.get("/api/health", async (req: Request, res: Response) => {
-    await db.execute(sql`select 1`);
-    res.json({ ok: true });
+  app.use("/api", (_req: Request, res: Response) => {
+    res.status(404).json({ error: "Not found" });
   });
 
   // Catches anything thrown or rejected in a handler/middleware (e.g. DB down, malformed JSON) and replies with JSON.
   app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
+    const rawStatus = (err as { status?: unknown })?.status;
     const status =
-      typeof (err as { status?: unknown })?.status === "number"
-        ? (err as { status: number }).status
+      typeof rawStatus === "number" &&
+      Number.isInteger(rawStatus) &&
+      rawStatus >= 400 &&
+      rawStatus <= 599
+        ? rawStatus
         : 500;
     if (status >= 500) {
       console.error(err);

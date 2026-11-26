@@ -72,8 +72,26 @@ recommendationsRouter.get(
     res.once("close", onClose);
 
     try {
-      const results = await Promise.allSettled(
-        genres.map((genre) => getGenreBooks(genre, controller.signal)),
+      const results: PromiseSettledResult<BookSearchResult[]>[] = new Array(
+        genres.length,
+      );
+      let next = 0;
+      async function worker() {
+        while (next < genres.length) {
+          const index = next++;
+          try {
+            const value = await getGenreBooks(
+              genres[index]!,
+              controller.signal,
+            );
+            results[index] = { status: "fulfilled", value };
+          } catch (reason) {
+            results[index] = { status: "rejected", reason };
+          }
+        }
+      }
+      await Promise.all(
+        Array.from({ length: Math.min(4, genres.length) }, worker),
       );
       if (controller.signal.aborted || res.destroyed) return;
 

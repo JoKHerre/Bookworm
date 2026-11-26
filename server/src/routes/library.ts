@@ -42,7 +42,8 @@ libraryRouter.get("/", async (_req, res: Response<LibraryResponse<Date>>) => {
       readingStatus: savedBooks.readingStatus,
     })
     .from(savedBooks)
-    .where(eq(savedBooks.userId, res.locals.user!.id));
+    .where(eq(savedBooks.userId, res.locals.user!.id))
+    .orderBy(savedBooks.id);
 
   res.json({ books });
 });
