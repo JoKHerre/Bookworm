@@ -23,4 +23,5 @@ export function collectionDetailsPath(collectionId: number) {
 
 export interface AuthLocationState {
   from?: Location;
+  sessionExpired?: boolean;
 }

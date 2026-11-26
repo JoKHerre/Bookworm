@@ -176,4 +176,16 @@ describe("App routes", () => {
     );
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
+
+  it("RequireAuth explains an expired session on the login page", () => {
+    renderWithProviders(<App />, {
+      route: "/personal-library",
+      user: null,
+      sessionExpired: true,
+    });
+    expect(screen.getByRole("heading", { name: "Log in" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your session has expired. Please log in again.",
+    );
+  });
 });

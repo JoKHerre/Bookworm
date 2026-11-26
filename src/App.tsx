@@ -50,11 +50,13 @@ function MainLayout() {
 }
 
 function RequireAuth() {
-  const { user } = useAuth();
+  const { user, sessionExpired } = useAuth();
   const location = useLocation();
 
   if (!user) {
-    const state: AuthLocationState = { from: location };
+    const state: AuthLocationState = sessionExpired
+      ? { from: location, sessionExpired: true }
+      : { from: location };
     return <Navigate to="/login" state={state} replace />;
   }
 

@@ -26,6 +26,7 @@ interface Props {
   readingStatusError?: string;
   removalError?: string;
   disabled?: boolean;
+  statusSelectRef?: (element: HTMLSelectElement | null) => void;
 }
 
 export default function SavedBookCard({
@@ -40,6 +41,7 @@ export default function SavedBookCard({
   readingStatusError,
   removalError,
   disabled = false,
+  statusSelectRef,
 }: Props) {
   const errorId = useId();
   const removalErrorId = useId();
@@ -82,6 +84,7 @@ export default function SavedBookCard({
       </div>
       <div className="saved-book-card-status">
         <select
+          ref={statusSelectRef}
           aria-label={`Reading status for ${title}`}
           aria-busy={isUpdatingReadingStatus}
           aria-describedby={readingStatusError ? errorId : undefined}

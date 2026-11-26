@@ -66,7 +66,9 @@ function AuthFormContent({ mode }: AuthFormProps) {
     );
   }
   // what the user was doing when they were sent here, finished after they log in
-  const pending = (location.state as AuthLocationState | null)?.from?.state as
+  const locationState = location.state as AuthLocationState | null;
+  const sessionExpired = Boolean(locationState?.sessionExpired);
+  const pending = locationState?.from?.state as
     PendingActionState | null | undefined;
   const pendingMessage = pending?.pendingSave
     ? "We'll save the book to your library as soon as you're in."
@@ -82,6 +84,11 @@ function AuthFormContent({ mode }: AuthFormProps) {
         </Link>
         <form className="auth-card" onSubmit={handleSubmit}>
           <h1>{action}</h1>
+          {isLogin && sessionExpired && !error && (
+            <p className="auth-error" role="alert">
+              Your session has expired. Please log in again.
+            </p>
+          )}
           {pendingMessage && <p className="auth-pending">{pendingMessage}</p>}
 
           <label className="auth-field">

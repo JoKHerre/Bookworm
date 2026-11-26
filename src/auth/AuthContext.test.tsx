@@ -115,16 +115,23 @@ describe("AuthProvider", () => {
   });
 
   it("signs out when another request finds the session expired", async () => {
+    let loggedBackIn = false;
     stubFetch((url) =>
-      url === "/api/auth/me"
+      url === "/api/auth/me" || (url === "/api/auth/login" && loggedBackIn)
         ? jsonResponse(USER)
         : jsonResponse({ error: "Not logged in" }, 401),
     );
     await renderProvider();
     expect(screen.getByText("a@b.co")).toBeInTheDocument();
+    expect(auth().sessionExpired).toBe(false);
 
     await act(() => apiRequest("/api/library").catch(() => null));
     expect(screen.getByText("signed out")).toBeInTheDocument();
+    expect(auth().sessionExpired).toBe(true);
+
+    loggedBackIn = true;
+    await act(() => auth().login({ email: "a@b.co", password: "password123" }));
+    expect(auth().sessionExpired).toBe(false);
   });
 
   it("stays signed in when another request fails for another reason", async () => {
