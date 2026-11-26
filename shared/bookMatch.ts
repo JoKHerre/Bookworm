@@ -95,8 +95,36 @@ function normalizeAuthor(name: string): string {
   return normalize(parts.length === 2 ? `${parts[1]} ${parts[0]}` : name);
 }
 
+const GENERATIONAL_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
+
+function authorTokens(name: string): string[] {
+  const tokens = name.split(" ").filter(Boolean);
+  while (
+    tokens.length > 1 &&
+    GENERATIONAL_SUFFIXES.has(tokens[tokens.length - 1]!)
+  ) {
+    tokens.pop();
+  }
+  return tokens;
+}
+
 function surname(name: string): string {
-  return name.slice(name.lastIndexOf(" ") + 1);
+  const tokens = authorTokens(name);
+  return tokens[tokens.length - 1] ?? "";
+}
+
+function givenNamesCompatible(row: string, candidate: string): boolean {
+  const rowGiven = authorTokens(row).slice(0, -1);
+  const candGiven = authorTokens(candidate).slice(0, -1);
+  if (rowGiven.length === 0 || candGiven.length === 0) return true;
+  return rowGiven.some((r) =>
+    candGiven.some(
+      (c) =>
+        r === c ||
+        (r.length === 1 && c.startsWith(r)) ||
+        (c.length === 1 && r.startsWith(c)),
+    ),
+  );
 }
 
 export function authorsMatch(
@@ -105,18 +133,22 @@ export function authorsMatch(
 ): boolean {
   const row = normalizeAuthor(rowAuthor);
   if (!row) return false;
+  const rowSurname = surname(row);
   return candidateAuthors.some((author) => {
     const candidate = normalizeAuthor(author);
     return (
       candidate !== "" &&
-      (candidate === row || surname(candidate) === surname(row))
+      (candidate === row ||
+        (surname(candidate) === rowSurname &&
+          givenNamesCompatible(row, candidate)))
     );
   });
 }
 
 // by surname, so "Herman Hesse" and "Hermann Hesse" are one author
 function authorKey(book: BookSearchResult) {
-  return surname(normalizeAuthor(book.author_name?.[0] ?? ""));
+  const key = surname(normalizeAuthor(book.author_name?.[0] ?? ""));
+  return key || book.key;
 }
 
 // the candidate with far more editions than any book by another author
@@ -178,8 +210,9 @@ export function matchNeedsCheck(
 ): boolean {
   const bookTitle = normalizeTitle(book.title);
   const sameTitle =
-    normalizeTitle(row.title) === bookTitle ||
-    normalizeTitle(row.title.split(":")[0]!) === bookTitle;
+    bookTitle !== "" &&
+    (normalizeTitle(row.title) === bookTitle ||
+      normalizeTitle(row.title.split(":")[0]!) === bookTitle);
   return (
     !sameTitle ||
     (row.author.trim() !== "" &&

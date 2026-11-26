@@ -91,6 +91,18 @@ test("IMP-01-T-3 rejects an unclosed quote", () => {
   });
 });
 
+test("parses unquoted mid-field quotes and rejects trailing text after closing quote", () => {
+  expect(rowsOf('title,author\n12" Vinyl,Someone\n')).toStrictEqual([
+    row(2, { title: '12" Vinyl', author: "Someone" }),
+  ]);
+  expect(
+    parseImportCsv('title,author\n"Dune" extra,Frank Herbert'),
+  ).toStrictEqual({
+    ok: false,
+    error: "The file has an unclosed quote.",
+  });
+});
+
 test("IMP-01-T-3 rejects a record with too many values", () => {
   expect(parseImportCsv("title\nA\nB,extra")).toStrictEqual({
     ok: false,

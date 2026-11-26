@@ -183,3 +183,22 @@ test("IMP-03-T-1 flags a match with another author", () => {
     ),
   ).toBe(true);
 });
+
+test("avoids surname false positives, generational suffix collisions, and authorless collisions", () => {
+  expect(authorsMatch("Frank Herbert", ["Brian Herbert"])).toBe(false);
+  expect(authorsMatch("Martin Luther King Jr.", ["Robert Downey Jr."])).toBe(
+    false,
+  );
+  expect(
+    matchTitle({ title: "Mystery Book", author: "" }, [
+      { key: "/works/OL1W", title: "Mystery Book" },
+      { key: "/works/OL2W", title: "Mystery Book" },
+    ]).status,
+  ).toBe("ambiguous");
+  expect(
+    matchNeedsCheck(
+      { title: "!!!", author: "" },
+      { key: "/works/OL1W", title: "!!!" },
+    ),
+  ).toBe(true);
+});
