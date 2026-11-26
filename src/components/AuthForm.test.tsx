@@ -116,4 +116,25 @@ describe("AuthForm", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("clears stale errors when switching between login and signup", async () => {
+    const { auth } = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<AuthForm mode="login" />} />
+        <Route path="/signup" element={<AuthForm mode="register" />} />
+      </Routes>,
+      { route: "/login" },
+    );
+    vi.mocked(auth.login).mockRejectedValueOnce(
+      new Error("Incorrect email or password"),
+    );
+    await fillAndSubmit("Log in");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Incorrect email or password",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Need an account? Sign up" }),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

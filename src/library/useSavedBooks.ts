@@ -24,7 +24,7 @@ export function useLoginToFinish() {
         state: { ...(location.state as object | null), ...pending },
       };
       const state: AuthLocationState = { from };
-      void navigate("/login", { state, replace: true });
+      void navigate("/login", { state });
     },
     [location, navigate],
   );
@@ -60,82 +60,127 @@ export function usePendingAction<K extends keyof PendingActionState>(
   }, [user, pending, state, key, location, navigate, finish]);
 }
 
+interface SavedBooksState {
+  userId: number;
+  saved: Map<string, SavedBook>;
+  busyKeys: ReadonlySet<string>;
+  errors: Record<string, string>;
+}
+
+const EMPTY_MAP = new Map<string, SavedBook>();
+const EMPTY_SET: ReadonlySet<string> = new Set();
+const EMPTY_ERRORS: Record<string, string> = {};
+
+function emptyState(userId: number): SavedBooksState {
+  return {
+    userId,
+    saved: new Map(),
+    busyKeys: new Set(),
+    errors: {},
+  };
+}
+
 // The signed-in user's saved books by book key, with save and status updates.
 // Logged out, saving sends the user to log in and finishes the save after.
 export function useSavedBooks() {
   const { user } = useAuth();
   const loginToFinish = useLoginToFinish();
-  const [saved, setSaved] = useState<Map<string, SavedBook>>(() => new Map());
-  const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [errors, setErrors] = useState<Record<string, string>>({}); // keyed by book key
-
   const userId = user?.id;
+  const activeUserRef = useRef(userId);
+  const [state, setState] = useState<SavedBooksState | null>(null);
+
+  useEffect(() => {
+    activeUserRef.current = userId;
+  }, [userId]);
+
+  const currentState = state && state.userId === userId ? state : null;
+  const saved = currentState?.saved ?? EMPTY_MAP;
+  const busyKeys = currentState?.busyKeys ?? EMPTY_SET;
+  const errors = currentState?.errors ?? EMPTY_ERRORS;
+
+  const updateForUser = useCallback(
+    (forUser: number, updater: (prev: SavedBooksState) => SavedBooksState) => {
+      if (activeUserRef.current !== forUser) return;
+      setState((prev) =>
+        updater(prev && prev.userId === forUser ? prev : emptyState(forUser)),
+      );
+    },
+    [],
+  );
+
   // merge, so a save that finished while the library loaded isn't lost
   const loadLibrary = useCallback(
-    (signal?: AbortSignal) =>
+    (forUser: number, signal?: AbortSignal) =>
       getLibrary(signal).then(({ books }) => {
-        if (signal?.aborted) return;
-        setSaved((current) => {
-          const next = new Map(current);
+        if (signal?.aborted || activeUserRef.current !== forUser) return;
+        updateForUser(forUser, (prev) => {
+          const next = new Map(prev.saved);
           for (const book of books) next.set(book.bookKey, book);
-          return next;
+          return { ...prev, saved: next };
         });
       }),
-    [],
+    [updateForUser],
   );
 
   useEffect(() => {
     if (userId === undefined) return;
     const controller = new AbortController();
     // without the library, books just show as not saved yet
-    void loadLibrary(controller.signal).catch(() => {});
+    void loadLibrary(userId, controller.signal).catch(() => {});
     return () => controller.abort();
   }, [userId, loadLibrary]);
 
-  function setBusy(bookKey: string, busy: boolean) {
-    setBusyKeys((current) => {
-      const next = new Set(current);
-      if (busy) next.add(bookKey);
-      else next.delete(bookKey);
-      return next;
-    });
-  }
+  const setBusy = useCallback(
+    (forUser: number, bookKey: string, busy: boolean) => {
+      updateForUser(forUser, (prev) => {
+        const next = new Set(prev.busyKeys);
+        if (busy) next.add(bookKey);
+        else next.delete(bookKey);
+        return { ...prev, busyKeys: next };
+      });
+    },
+    [updateForUser],
+  );
 
-  function setError(bookKey: string, message: string) {
-    setErrors((current) => {
-      const next = { ...current };
-      if (message) next[bookKey] = message;
-      else delete next[bookKey];
-      return next;
-    });
-  }
+  const setError = useCallback(
+    (forUser: number, bookKey: string, message: string) => {
+      updateForUser(forUser, (prev) => {
+        const next = { ...prev.errors };
+        if (message) next[bookKey] = message;
+        else delete next[bookKey];
+        return { ...prev, errors: next };
+      });
+    },
+    [updateForUser],
+  );
 
   const save = useCallback(
     async (bookKey: string) => {
-      if (!user) {
+      if (userId === undefined) {
         loginToFinish({ pendingSave: bookKey });
         return;
       }
-      setBusy(bookKey, true);
-      setError(bookKey, "");
+      const forUser = userId;
+      setBusy(forUser, bookKey, true);
+      setError(forUser, bookKey, "");
       try {
         const book = await requestSave(bookKey);
-        setSaved((current) =>
-          new Map(current).set(bookKey, {
+        updateForUser(forUser, (prev) => ({
+          ...prev,
+          saved: new Map(prev.saved).set(bookKey, {
             id: book.id,
             bookKey,
             readingStatus: "to_be_read",
             createdAt: book.createdAt,
           }),
-        );
+        }));
       } catch (err) {
         // already saved elsewhere: pick up that copy instead of an error
         if (err instanceof ApiRequestError && err.status === 409) {
-          await loadLibrary().catch(() => {});
+          await loadLibrary(forUser).catch(() => {});
         } else {
           setError(
+            forUser,
             bookKey,
             errorMessage(err, {
               fallback: "Could not save this book.",
@@ -147,10 +192,10 @@ export function useSavedBooks() {
           );
         }
       } finally {
-        setBusy(bookKey, false);
+        setBusy(forUser, bookKey, false);
       }
     },
-    [user, loginToFinish, loadLibrary],
+    [userId, loginToFinish, loadLibrary, setBusy, setError, updateForUser],
   );
 
   usePendingAction("pendingSave", save);
@@ -159,31 +204,46 @@ export function useSavedBooks() {
     bookKey: string,
     readingStatus: ReadingStatus,
   ) {
+    if (userId === undefined) return;
+    const forUser = userId;
     const book = saved.get(bookKey);
     if (!book) return;
-    setBusy(bookKey, true);
-    setError(bookKey, "");
-    setSaved((current) =>
-      new Map(current).set(bookKey, { ...book, readingStatus }),
-    );
+    setBusy(forUser, bookKey, true);
+    setError(forUser, bookKey, "");
+    updateForUser(forUser, (prev) => ({
+      ...prev,
+      saved: new Map(prev.saved).set(bookKey, { ...book, readingStatus }),
+    }));
     try {
       await requestReadingStatus(book.id, readingStatus);
     } catch (err) {
-      setSaved((current) => new Map(current).set(bookKey, book));
+      updateForUser(forUser, (prev) => ({
+        ...prev,
+        saved: new Map(prev.saved).set(bookKey, book),
+      }));
       setError(
+        forUser,
         bookKey,
         errorMessage(err, {
           fallback: "Could not update this book's reading status.",
         }),
       );
     } finally {
-      setBusy(bookKey, false);
+      setBusy(forUser, bookKey, false);
     }
   }
 
   function rememberSavedBook(book: SavedBook) {
-    setSaved((current) => new Map(current).set(book.bookKey, book));
-    setError(book.bookKey, "");
+    if (userId === undefined) return;
+    updateForUser(userId, (prev) => {
+      const nextErrors = { ...prev.errors };
+      delete nextErrors[book.bookKey];
+      return {
+        ...prev,
+        saved: new Map(prev.saved).set(book.bookKey, book),
+        errors: nextErrors,
+      };
+    });
   }
 
   return { saved, busyKeys, errors, save, setReadingStatus, rememberSavedBook };

@@ -11,7 +11,11 @@ export async function getCurrentUser(): Promise<PublicUser | null> {
   }
 }
 
-async function submitCredentials(url: string, credentials: Credentials) {
+async function submitCredentials(
+  url: string,
+  credentials: Credentials,
+  fallback: string,
+) {
   try {
     return await apiRequest<PublicUser>(url, {
       method: "POST",
@@ -19,18 +23,23 @@ async function submitCredentials(url: string, credentials: Credentials) {
     });
   } catch (err) {
     throw userError(err, {
-      fallback: "Something went wrong",
+      fallback,
+      byStatus: { 0: "Unable to connect." },
       useServerMessage: true,
     });
   }
 }
 
 export function login(credentials: Credentials) {
-  return submitCredentials("/api/auth/login", credentials);
+  return submitCredentials("/api/auth/login", credentials, "Could not log in.");
 }
 
 export function register(credentials: Credentials) {
-  return submitCredentials("/api/auth/register", credentials);
+  return submitCredentials(
+    "/api/auth/register",
+    credentials,
+    "Could not sign up.",
+  );
 }
 
 // once the server has answered, the session is over even if it reported an error

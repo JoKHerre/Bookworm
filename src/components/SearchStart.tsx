@@ -63,6 +63,7 @@ function Shelf({ books }: { books: ShelfBook[] }) {
 }
 
 interface Recommendations {
+  key: string; // user + genres key these recommendations were loaded for
   userId: number | undefined; // the user they were loaded for
   books: BookSearchResult[] | null;
   error: string;
@@ -83,6 +84,7 @@ function SearchStart({
   const interests = useInterests();
   const [recommendations, setRecommendations] =
     useState<Recommendations | null>(null);
+  const [recommendationsAttempt, setRecommendationsAttempt] = useState(0);
   const recommendationsKey = interests.savedGenres?.length
     ? `${userId}:${interests.savedGenres.join(",")}`
     : "";
@@ -91,10 +93,12 @@ function SearchStart({
     if (!shelfKeys) return;
     const controller = new AbortController();
     for (const bookKey of shelfKeys.split("\n")) {
-      getBookDetails(bookKey, controller.signal)
-        .then((book) =>
-          setDetails((current) => ({ ...current, [bookKey]: book })),
-        )
+      getBookDetails(bookKey, controller.signal, false)
+        .then((book) => {
+          if (!controller.signal.aborted) {
+            setDetails((current) => ({ ...current, [bookKey]: book }));
+          }
+        })
         .catch(() => {
           // a book without details is skipped
         });
@@ -108,19 +112,28 @@ function SearchStart({
     getRecommendations(controller.signal)
       .then((books) => {
         if (!controller.signal.aborted) {
-          setRecommendations({ userId, books, error: "" });
+          setRecommendations({
+            key: recommendationsKey,
+            userId,
+            books,
+            error: "",
+          });
         }
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
         setRecommendations({
+          key: recommendationsKey,
           userId,
           books: null,
-          error: (err as Error).message,
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not load recommendations.",
         });
       });
     return () => controller.abort();
-  }, [recommendationsKey, userId]);
+  }, [recommendationsKey, userId, recommendationsAttempt]);
 
   const shelfBooks = shelf.flatMap(({ bookKey }): ShelfBook[] => {
     const book = details[bookKey];
@@ -200,9 +213,21 @@ function SearchStart({
             </p>
           )}
           {recommended?.error && (
-            <p className="search-start-error" role="alert">
-              {recommended.error}
-            </p>
+            <div className="search-start-error-group">
+              <p className="search-start-error" role="alert">
+                {recommended.error}
+              </p>
+              <button
+                className="search-start-retry"
+                type="button"
+                onClick={() => {
+                  setRecommendations(null);
+                  setRecommendationsAttempt((value) => value + 1);
+                }}
+              >
+                Try again
+              </button>
+            </div>
           )}
           {recommended?.books?.length === 0 && (
             <p className="search-start-message">

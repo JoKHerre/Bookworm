@@ -16,40 +16,63 @@ interface InterestsState {
 export function useInterests() {
   const { user } = useAuth();
   const userId = user?.id;
+  const activeUserRef = useRef(userId);
   const [state, setState] = useState<InterestsState | null>(null);
   const confirmedRef = useRef<BookGenre[]>([]); // the last list the server confirmed
   const savingRef = useRef(false);
   const queuedRef = useRef<BookGenre[] | null>(null); // changed while saving
+  const saveGenerationRef = useRef(0);
 
   // state left over from another user is ignored
   const current = state && state.userId === userId ? state : null;
   const genres = current?.genres ?? null;
 
   useEffect(() => {
+    activeUserRef.current = userId;
+    saveGenerationRef.current += 1;
+    confirmedRef.current = [];
+    savingRef.current = false;
+    queuedRef.current = null;
     if (userId === undefined) return;
 
     const controller = new AbortController();
     getInterests(controller.signal)
       .then((loaded) => {
+        if (controller.signal.aborted || activeUserRef.current !== userId) {
+          return;
+        }
         confirmedRef.current = loaded;
         setState({ userId, genres: loaded, saved: loaded, error: "" });
       })
       .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || activeUserRef.current !== userId) {
+          return;
+        }
         setState({
           userId,
           genres: null,
           saved: null,
-          error: (err as Error).message,
+          error:
+            err instanceof Error ? err.message : "Could not load your genres.",
         });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      saveGenerationRef.current += 1;
+    };
   }, [userId]);
 
   function save(list: BookGenre[], forUser: number) {
     savingRef.current = true;
+    const generation = saveGenerationRef.current;
     saveInterests(list)
       .then((saved) => {
+        if (
+          saveGenerationRef.current !== generation ||
+          activeUserRef.current !== forUser
+        ) {
+          return;
+        }
         confirmedRef.current = saved;
         const queued = queuedRef.current;
         queuedRef.current = null;
@@ -61,6 +84,12 @@ export function useInterests() {
         setState({ userId: forUser, genres: saved, saved, error: "" });
       })
       .catch((err: unknown) => {
+        if (
+          saveGenerationRef.current !== generation ||
+          activeUserRef.current !== forUser
+        ) {
+          return;
+        }
         savingRef.current = false;
         queuedRef.current = null;
         const saved = confirmedRef.current;
@@ -68,7 +97,8 @@ export function useInterests() {
           userId: forUser,
           genres: saved,
           saved,
-          error: (err as Error).message,
+          error:
+            err instanceof Error ? err.message : "Could not save your genres.",
         });
       });
   }

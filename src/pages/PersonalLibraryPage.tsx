@@ -98,15 +98,26 @@ function PersonalLibraryPage() {
   const [selectedTags, setSelectedTags] = useState<string[]>([]); // a book must have every one; empty shows all
   const [loadAttempt, setLoadAttempt] = useState(0); // bumped by "Try again" to reload
 
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   async function commitRemoval(removal: PendingRemoval) {
     setCommittingRemovals((current) => [...current, removal]);
     try {
       await removeSavedBook(removal.id);
+      if (!mounted.current) return;
       setBooks((currentBooks) =>
         currentBooks.filter((book) => book.id !== removal.id),
       );
       setCollectionsRevision((current) => current + 1);
     } catch (err) {
+      if (!mounted.current) return;
       setRemovalError(
         errorMessage(err, {
           fallback: `Could not remove “${removal.title}” from your library.`,
@@ -117,9 +128,11 @@ function PersonalLibraryPage() {
         }),
       );
     } finally {
-      setCommittingRemovals((current) =>
-        current.filter((book) => book.id !== removal.id),
-      );
+      if (mounted.current) {
+        setCommittingRemovals((current) =>
+          current.filter((book) => book.id !== removal.id),
+        );
+      }
     }
   }
 
@@ -291,7 +304,10 @@ function PersonalLibraryPage() {
   }
 
   function renderBook(book: PersonalLibraryBook) {
-    const title = book.details?.title ?? "Book details unavailable";
+    const title =
+      book.details === undefined
+        ? "this book"
+        : (book.details?.title ?? "Book details unavailable");
     return (
       <SavedBookCard
         key={book.id}
@@ -426,7 +442,7 @@ function PersonalLibraryPage() {
                         key={status}
                         aria-labelledby={headingId}
                       >
-                        <h3
+                        <h2
                           className="personal-library-shelf-title"
                           id={headingId}
                         >
@@ -434,7 +450,7 @@ function PersonalLibraryPage() {
                           <span className="personal-library-shelf-count">
                             {shelf.length}
                           </span>
-                        </h3>
+                        </h2>
                         <ul
                           className="saved-book-grid"
                           aria-labelledby={headingId}

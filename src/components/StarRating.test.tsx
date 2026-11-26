@@ -39,4 +39,15 @@ describe("StarDisplay", () => {
       screen.getByRole("img", { name: "Rated 4 out of 5 stars" }),
     ).toBeInTheDocument();
   });
+
+  it("clamps unexpected rating values without throwing", () => {
+    const { rerender } = render(<StarDisplay rating={9} />);
+    expect(
+      screen.getByRole("img", { name: "Rated 5 out of 5 stars" }),
+    ).toBeInTheDocument();
+    rerender(<StarDisplay rating={Number.NaN} />);
+    expect(
+      screen.getByRole("img", { name: "Rated 0 out of 5 stars" }),
+    ).toBeInTheDocument();
+  });
 });

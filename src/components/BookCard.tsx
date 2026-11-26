@@ -13,29 +13,30 @@ function BookCard({ book, onClick }: BookCardProps) {
 
   return (
     <button
-      className="book-card"
+      type="button"
+      className={coverUrl ? "book-card" : "book-card book-card--no-cover"}
       onClick={onClick}
       aria-label={`View details for ${book.title} by ${
         book.author_name?.join(", ") || "Unknown author"
       }`}
     >
-      <div className="book-card-cover">
+      <span className="book-card-cover">
         {coverUrl ? (
           <img src={coverUrl} alt="" />
         ) : (
-          <div className="book-card-placeholder" aria-hidden="true" />
+          <span className="book-card-placeholder" aria-hidden="true" />
         )}
-      </div>
+      </span>
 
-      <div className="book-card-info" aria-hidden="true">
-        <h2>{book.title}</h2>
-        <p className="book-author">
+      <span className="book-card-info" aria-hidden="true">
+        <span className="book-card-title">{book.title}</span>
+        <span className="book-author">
           {book.author_name?.join(", ") || "Unknown author"}
-        </p>
+        </span>
         {book.first_publish_year && (
-          <p className="book-year">{book.first_publish_year}</p>
+          <span className="book-year">{book.first_publish_year}</span>
         )}
-      </div>
+      </span>
     </button>
   );
 }

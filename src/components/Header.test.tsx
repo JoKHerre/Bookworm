@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../test/renderWithProviders";
 import Header from "./Header";
 
@@ -55,5 +55,29 @@ describe("Header", () => {
       ["My Library", "/personal-library"],
       ["Log in", "/login"],
     ]);
+  });
+
+  it("does not mark the Bookworm logo as current and marks My Library on collection pages", () => {
+    renderWithProviders(<Header />, {
+      route: "/personal-library/collections/7",
+    });
+    expect(screen.getByRole("link", { name: "Bookworm" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(screen.getByRole("link", { name: "My Library" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("shows an error alert when logout fails", async () => {
+    const { auth } = renderWithProviders(<Header />, {
+      user: { id: 1, email: "a@b.co" },
+    });
+    vi.mocked(auth.logout).mockRejectedValueOnce(new Error("Offline"));
+    await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not log out. Please try again.",
+    );
   });
 });

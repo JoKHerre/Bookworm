@@ -42,6 +42,7 @@ export default function SavedBookCard({
   disabled = false,
 }: Props) {
   const errorId = useId();
+  const removalErrorId = useId();
   const title =
     book.details === undefined
       ? "Loading…"
@@ -112,6 +113,7 @@ export default function SavedBookCard({
         type="button"
         aria-label={`${isRemoving ? "Removing" : "Remove"} ${title} from ${destination}`}
         aria-busy={isRemoving}
+        aria-describedby={removalError ? removalErrorId : undefined}
         disabled={disabled || busy}
         onClick={onRemove}
       >
@@ -122,7 +124,7 @@ export default function SavedBookCard({
             : "Remove from collection"}
       </button>
       {removalError && (
-        <p className="saved-book-status-error" role="alert">
+        <p className="saved-book-status-error" id={removalErrorId} role="alert">
           {removalError}
         </p>
       )}

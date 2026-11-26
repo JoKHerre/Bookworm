@@ -62,21 +62,32 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
   const savedBook = saved.get(bookKey);
   const savingBook = busyKeys.has(bookKey);
   const loginToFinish = useLoginToFinish();
-  const [rating, setRating] = useState<number | null>(null); // the signed-in user's rating of this book
-  const [ratingSaving, setRatingSaving] = useState(false); // used to disable the rating control during a request
-  const [ratingMessage, setRatingMessage] = useState(""); // message shown after attempting to save a rating
+  const userId = user?.id;
+  const [ratingState, setRatingState] = useState<{
+    userId: number | undefined;
+    value: number | null;
+    message: string;
+    isError: boolean;
+  }>({ userId, value: null, message: "", isError: false });
+  const [ratingSaving, setRatingSaving] = useState(false);
+  const rating = ratingState.userId === userId ? ratingState.value : null;
+  const ratingMessage =
+    ratingState.userId === userId ? ratingState.message : "";
+  const ratingIsError =
+    ratingState.userId === userId ? ratingState.isError : false;
 
   const [availability, setAvailability] = useState<AvailabilityResponse>();
   const [availabilityError, setAvailabilityError] = useState<string | null>(
     null,
   );
   const [availabilityAttempt, setAvailabilityAttempt] = useState(0);
+  const hasSearchAuthors = Boolean(searchBook?.author_name?.length);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
 
-    getBookDetails(bookKey, signal, !searchBook?.author_name?.length)
+    getBookDetails(bookKey, signal, !hasSearchAuthors)
       .then((data) => {
         if (!signal.aborted) setBook(data);
       })
@@ -92,10 +103,11 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
       });
 
     return () => controller.abort();
-  }, [bookKey, searchBook]);
+  }, [bookKey, hasSearchAuthors]);
 
+  const hasBook = Boolean(book);
   useEffect(() => {
-    if (loading || !book) return;
+    if (loading || !hasBook) return;
     const controller = new AbortController();
     const { signal } = controller;
 
@@ -112,18 +124,28 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
       });
 
     return () => controller.abort();
-  }, [bookKey, loading, book, availabilityAttempt]);
-  // load the signed-in user's existing rating for this book, if any
-  const userId = user?.id;
+  }, [bookKey, loading, hasBook, availabilityAttempt]);
+
   useEffect(() => {
     if (userId === undefined) return;
     const controller = new AbortController();
 
     getRatings(controller.signal, bookKey)
       .then((ratings) => {
+        if (controller.signal.aborted) return;
         const existing = ratings.find((r) => r.bookKey === bookKey);
-        // don't overwrite a rating the user has already picked while this loaded
-        if (existing) setRating((current) => current ?? existing.rating);
+        if (existing) {
+          setRatingState((current) =>
+            current.userId === userId && current.value !== null
+              ? current
+              : {
+                  userId,
+                  value: existing.rating,
+                  message: "",
+                  isError: false,
+                },
+          );
+        }
       })
       .catch(() => {
         // a missing rating just leaves the control empty
@@ -138,25 +160,38 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
     setAvailabilityAttempt((attempt) => attempt + 1);
   }
 
-  // function to handle rating a book: optimistically show the new rating, roll back if saving fails
   async function handleRate(newRating: number) {
     if (!user) {
       loginToFinish({ pendingRating: newRating });
       return;
     }
+    if (ratingSaving) return;
+    const forUser = user.id;
     const previousRating = rating;
-    setRating(newRating);
+    setRatingState({
+      userId: forUser,
+      value: newRating,
+      message: "",
+      isError: false,
+    });
     setRatingSaving(true);
-    setRatingMessage("");
 
     try {
       await saveRating(bookKey, newRating);
-      setRatingMessage("Rating saved.");
+      setRatingState({
+        userId: forUser,
+        value: newRating,
+        message: "Rating saved.",
+        isError: false,
+      });
     } catch (err) {
-      setRating(previousRating);
-      setRatingMessage(
-        err instanceof Error ? err.message : "Could not save your rating.",
-      );
+      setRatingState({
+        userId: forUser,
+        value: previousRating,
+        message:
+          err instanceof Error ? err.message : "Could not save your rating.",
+        isError: true,
+      });
     } finally {
       setRatingSaving(false);
     }
@@ -181,14 +216,14 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
   const branches = Object.entries(catalogRecord?.branches ?? {});
   const catalogMetadata = [catalogRecord?.author, catalogRecord?.format]
     .filter(Boolean)
-    .join(" ·  ");
+    .join(" · ");
   const canRetryAvailability =
     Boolean(availabilityError) ||
     (availability?.status === "incomplete" &&
       availability.reason === "deadline");
 
   const backButton = (
-    <button className="back-button" onClick={onBack}>
+    <button className="back-button" type="button" onClick={onBack}>
       {backLabel}
     </button>
   );
@@ -246,13 +281,22 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
                 "Unknown author"}
             </p>
           </div>
-          <div className="book-rating-group" aria-label="Your rating">
+          <div className="book-rating-group">
             <StarRating
               value={rating}
               onChange={(value) => void handleRate(value)}
               disabled={ratingSaving || loading || !book}
             />
-            {ratingMessage && <p role="status">{ratingMessage}</p>}
+            {ratingMessage && (
+              <p
+                className={
+                  ratingIsError ? "book-rating-error" : "book-rating-status"
+                }
+                role={ratingIsError ? "alert" : "status"}
+              >
+                {ratingMessage}
+              </p>
+            )}
           </div>
           <section
             className="book-save-group"
@@ -408,7 +452,7 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
       {book && (
         <SimilarAtLibrarySection
           key={`${book.title}-book`}
-          title={book.title}
+          title={book.title.slice(0, 200)}
           format="book"
           heading="Similar Books available at Santa Cruz Public Library"
         />
@@ -416,7 +460,7 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
       {book && (
         <SimilarAtLibrarySection
           key={`${book.title}-ebook`}
-          title={book.title}
+          title={book.title.slice(0, 200)}
           format="ebook"
           heading="Similar eBooks available at Santa Cruz Public Library"
         />
