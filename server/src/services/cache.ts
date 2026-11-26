@@ -27,7 +27,7 @@ export class PromiseCache<V> {
     load: (signal: AbortSignal) => Promise<V>,
     signal?: AbortSignal,
   ): Promise<V> {
-    signal?.throwIfAborted();
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const entry = this.#lookup(key) ?? this.#start(key, load);
     if (entry.settled) return entry.value;
 

@@ -1,8 +1,46 @@
 import { describe, expect, it, vi } from "vitest";
-import { importBooks, updateReadingStatus } from "./library";
+import {
+  getLibrary,
+  importBooks,
+  removeSavedBook,
+  saveBook,
+  updateReadingStatus,
+} from "./library";
 import { jsonResponse } from "../test/renderWithProviders";
 
 describe("api/library", () => {
+  it("getLibrary, saveBook, and removeSavedBook call the expected endpoints", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ books: [] }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { id: 7, userId: 1, bookKey: "/works/OL1W", createdAt: "2026-01-01" },
+          201,
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getLibrary(controller.signal)).resolves.toEqual({ books: [] });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/library", {
+      signal: controller.signal,
+    });
+
+    await expect(saveBook("/works/OL1W")).resolves.toMatchObject({ id: 7 });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/library", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bookKey: "/works/OL1W" }),
+    });
+
+    await expect(removeSavedBook(7)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/library/7", {
+      method: "DELETE",
+    });
+  });
+
   it("updates reading status and validates the returned saved-book identity", async () => {
     const fetchMock = vi
       .fn()

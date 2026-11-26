@@ -1,13 +1,36 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { AuthContext, type AuthContextValue } from "./auth/useAuth";
 import { renderWithProviders } from "./test/renderWithProviders";
+
+let shouldThrowInSearch = false;
+
+function MockSearchPage() {
+  if (shouldThrowInSearch) {
+    throw new Error("boom");
+  }
+  const location = useLocation();
+  return (
+    <div>
+      <h1>Search</h1>
+      <p data-testid="search-location">
+        {location.pathname}
+        {location.search}
+      </p>
+      <p data-testid="search-state">{JSON.stringify(location.state)}</p>
+    </div>
+  );
+}
 
 // the guarded pages fetch on mount; the route tests only care where they land
 vi.mock("./pages/PersonalLibraryPage", () => ({
   default: () => <h1>My Library</h1>,
 }));
-vi.mock("./pages/SearchPage", () => ({ default: () => <h1>Search</h1> }));
+vi.mock("./pages/SearchPage", () => ({
+  default: () => <MockSearchPage />,
+}));
 vi.mock("./pages/CollectionDetailsPage", () => ({
   default: () => <h1>Collection details</h1>,
 }));
@@ -71,5 +94,86 @@ describe("App routes", () => {
     expect(
       screen.getByRole("heading", { name: "Import books" }),
     ).toBeInTheDocument();
+  });
+
+  afterEach(() => {
+    shouldThrowInSearch = false;
+    vi.restoreAllMocks();
+  });
+
+  it("redirects root and unknown routes to /search", () => {
+    const first = renderWithProviders(<App />, { route: "/" });
+    expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
+    first.unmount();
+
+    renderWithProviders(<App />, { route: "/does-not-exist" });
+    expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
+  });
+
+  it("shows a loading status while auth is initializing", () => {
+    const auth: AuthContextValue = {
+      user: null,
+      loading: true,
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+    };
+    render(
+      <MemoryRouter initialEntries={["/search"]}>
+        <AuthContext value={auth}>
+          <App />
+        </AuthContext>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+  });
+
+  it("RedirectIfAuthed restores the original destination, query string, and state", () => {
+    const auth: AuthContextValue = {
+      user: { id: 1, email: "a@b.co" },
+      loading: false,
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+    };
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/login",
+            state: {
+              from: {
+                pathname: "/search",
+                search: "?q=dune",
+                state: { pendingSave: "/works/OL1W" },
+              },
+            },
+          },
+        ]}
+      >
+        <AuthContext value={auth}>
+          <App />
+        </AuthContext>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("search-location")).toHaveTextContent(
+      "/search?q=dune",
+    );
+    expect(screen.getByTestId("search-state")).toHaveTextContent(
+      JSON.stringify({ pendingSave: "/works/OL1W" }),
+    );
+  });
+
+  it("AppErrorBoundary catches unhandled render errors and shows a reload button", () => {
+    shouldThrowInSearch = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    renderWithProviders(<App />, { route: "/search" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Unable to display this page",
+    );
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 });

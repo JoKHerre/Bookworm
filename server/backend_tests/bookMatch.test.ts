@@ -31,6 +31,7 @@ function stubOpenLibrary(respond: (url: URL) => Response | Promise<Response>) {
   upstreamRequests = [];
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
+    assert.equal(url.origin, "https://openlibrary.org");
     upstreamRequests.push(url);
     return respond(url);
   };
@@ -156,6 +157,7 @@ test("IMP-02-T-2 falls back to title search", async () => {
     rows: [row("Dune", "Frank Herbert", "9780441172719")],
   });
 
+  assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     results: [{ status: "matched", book: dune }],
   });
@@ -183,6 +185,7 @@ test("IMP-02-T-2 returns ambiguous and missing rows", async () => {
 
   const response = await postMatch({ rows: [row("Emma"), row("Nothing")] });
 
+  assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     results: [
       { status: "ambiguous", candidates: [austen, tennant] },
@@ -210,13 +213,23 @@ test("IMP-02-T-2 marks only failed rows", async () => {
 
 test("IMP-02-T-2 keeps request order", async () => {
   const titles = ["Slow", "B", "C", "D", "E"];
+  let releaseSlow!: () => void;
+  const slowGate = new Promise<void>((resolve) => {
+    releaseSlow = resolve;
+  });
+
   stubOpenLibrary(async (url) => {
     const title = url.searchParams.get("title")!;
-    if (title === "Slow") await new Promise((r) => setTimeout(r, 50));
+    if (title === "Slow") {
+      await slowGate;
+    } else if (title === "E") {
+      releaseSlow();
+    }
     return docsResponse([book(`OL${titles.indexOf(title) + 1}W`, title, [])]);
   });
 
   const response = await postMatch({ rows: titles.map((t) => row(t)) });
+  assert.equal(response.status, 200);
   const { results } = (await response.json()) as {
     results: { book: BookSearchResult }[];
   };

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { jsonResponse } from "../test/renderWithProviders";
-import { ApiRequestError, apiRequest, errorMessage, userError } from "./client";
+import {
+  ApiRequestError,
+  apiRequest,
+  errorMessage,
+  onUnauthorized,
+  userError,
+} from "./client";
 
 describe("api/client", () => {
   it("REF-01-T-2 sends a JSON body and returns the parsed response", async () => {
@@ -79,5 +85,32 @@ describe("api/client", () => {
   it("REF-01-T-2 passes errors other than failed requests through userError", () => {
     const abort = new DOMException("Aborted", "AbortError");
     expect(userError(abort, { fallback: "Fallback" })).toBe(abort);
+  });
+
+  it("fires onUnauthorized for non-auth 401s, skips /api/auth/*, and unregisters on null", async () => {
+    const listener = vi.fn();
+    onUnauthorized(listener);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(jsonResponse({ error: "Not logged in" }, 401)),
+      ),
+    );
+
+    await expect(apiRequest("/api/auth/me")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(listener).not.toHaveBeenCalled();
+
+    await expect(apiRequest("/api/library")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    onUnauthorized(null);
+    await expect(apiRequest("/api/library")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

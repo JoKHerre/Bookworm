@@ -15,7 +15,11 @@ test("REF-01-T-2 hasIsbnShape accepts ISBN-10 and ISBN-13 lengths only", () => {
 
 test("REF-01-T-2 hasValidIsbnChecksum checks both formats", () => {
   expect(hasValidIsbnChecksum("0306406152")).toBe(true);
+  expect(hasValidIsbnChecksum("080442957X")).toBe(true);
   expect(hasValidIsbnChecksum("9780306406157")).toBe(true);
   expect(hasValidIsbnChecksum("0306406153")).toBe(false);
+  expect(hasValidIsbnChecksum("080442957x")).toBe(false);
+  expect(hasValidIsbnChecksum("03064X6152")).toBe(false);
   expect(hasValidIsbnChecksum("9780306406158")).toBe(false);
+  expect(hasValidIsbnChecksum("")).toBe(false);
 });

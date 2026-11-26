@@ -115,6 +115,12 @@ test("COL-04-T-3 updates an existing rating without a duplicate row", async () =
 
   await putRating({ bookKey, rating: 2 }, user.token);
   const [original] = await rowsForBook(bookKey);
+  assert.ok(original);
+
+  await db
+    .update(bookRatings)
+    .set({ updatedAt: new Date(0) })
+    .where(eq(bookRatings.id, original.id));
 
   const response = await putRating({ bookKey, rating: 5 }, user.token);
   assert.equal(response.status, 200);
@@ -122,10 +128,10 @@ test("COL-04-T-3 updates an existing rating without a duplicate row", async () =
 
   const rows = await rowsForBook(bookKey);
   assert.equal(rows.length, 1);
-  assert.equal(rows[0]?.id, original?.id);
+  assert.equal(rows[0]?.id, original.id);
   assert.equal(rows[0]?.rating, 5);
-  assert.deepEqual(rows[0]?.createdAt, original?.createdAt);
-  assert.ok(rows[0]!.updatedAt >= original!.updatedAt);
+  assert.deepEqual(rows[0]?.createdAt, original.createdAt);
+  assert.ok(rows[0]!.updatedAt.getTime() > 0);
 });
 
 test("COL-04-T-3 rejects invalid ratings", async () => {

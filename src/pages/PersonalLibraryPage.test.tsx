@@ -444,16 +444,20 @@ describe("PersonalLibraryPage", () => {
   });
 
   it("TST-01-T-1 library shows load error", async () => {
-    const fetchMock = stubApi(FIXTURES, { libraryStatus: 500 });
+    const initialFetch = stubApi(FIXTURES, { libraryStatus: 500 });
     renderWithProviders(<PersonalLibraryPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "We couldn’t load your books",
     );
+    expect(initialFetch).toHaveBeenCalledWith(
+      "/api/library",
+      expect.anything(),
+    );
 
-    stubApi(FIXTURES);
+    const retryFetch = stubApi(FIXTURES);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Dune")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith("/api/library", expect.anything());
+    expect(retryFetch).toHaveBeenCalledWith("/api/library", expect.anything());
   });
 
   it("TST-01-T-1 library empty state", async () => {

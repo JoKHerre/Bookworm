@@ -38,7 +38,9 @@ async function renderProvider() {
 }
 
 describe("AuthProvider", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    captured.auth = null;
+  });
 
   it("TST-01-T-1 auth provider restores the signed-in user", async () => {
     stubFetch(() => jsonResponse(USER));

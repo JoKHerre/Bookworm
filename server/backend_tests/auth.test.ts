@@ -7,11 +7,13 @@ assertTestDatabaseUrl();
 const [
   { db, pool },
   { sessions, users },
+  { deleteExpiredSessions },
   { hashPassword, verifyPassword },
   { createApp },
 ] = await Promise.all([
   import("../src/db/index.ts"),
   import("../src/db/schema.ts"),
+  import("../src/db/session.ts"),
   import("../src/auth/password.ts"),
   import("../src/app.ts"),
 ]);
@@ -284,7 +286,7 @@ test("ACC-02-T-7 an expired session is rejected and deleted", async () => {
 
   await db
     .update(sessions)
-    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .set({ expiresAt: new Date(0) })
     .where(eq(sessions.id, id));
 
   assert.equal((await me(token)).status, 401);
@@ -364,4 +366,52 @@ test("registering while logged in invalidates the previous session", async () =>
   assert.equal(res.status, 201);
   assert.equal((await me(oldToken)).status, 401);
   assert.equal((await me(sessionToken(res))).status, 200);
+});
+
+test("sliding window extends a session with less than 15 days left and re-emits Set-Cookie", async () => {
+  const { token } = await register();
+  const { hash } = await import("node:crypto");
+  const id = hash("sha256", token);
+
+  const tenDaysMs = 10 * 24 * 60 * 60 * 1000;
+  const shortenedExpiry = new Date(Date.now() + tenDaysMs);
+  await db
+    .update(sessions)
+    .set({ expiresAt: shortenedExpiry })
+    .where(eq(sessions.id, id));
+
+  const res = await me(token);
+  assert.equal(res.status, 200);
+  assert.equal(sessionToken(res), token);
+
+  const [updated] = await db.select().from(sessions).where(eq(sessions.id, id));
+  assert.ok(updated);
+  assert.ok(
+    updated.expiresAt.getTime() > Date.now() + 25 * 24 * 60 * 60 * 1000,
+    "Expected session expiration to be extended to ~30 days",
+  );
+});
+
+test("deleteExpiredSessions removes only expired sessions", async () => {
+  const expired = await register();
+  const active = await register();
+  const { hash } = await import("node:crypto");
+  const expiredId = hash("sha256", expired.token);
+  const activeId = hash("sha256", active.token);
+
+  await db
+    .update(sessions)
+    .set({ expiresAt: new Date(0) })
+    .where(eq(sessions.id, expiredId));
+
+  await deleteExpiredSessions();
+
+  assert.equal(
+    (await db.select().from(sessions).where(eq(sessions.id, expiredId))).length,
+    0,
+  );
+  assert.equal(
+    (await db.select().from(sessions).where(eq(sessions.id, activeId))).length,
+    1,
+  );
 });

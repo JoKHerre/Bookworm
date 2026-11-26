@@ -101,6 +101,7 @@ before(async () => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  clearOpenLibraryCache();
 });
 
 after(async () => {
@@ -264,4 +265,86 @@ test("DIS-01-T-2 requires login", async () => {
   const response = await getRecommendations();
   assert.equal(response.status, 401);
   assert.equal(upstreamRequests.length, 0);
+});
+
+test("limits concurrent genre lookups to 4 workers when a user has more than 4 genres", async () => {
+  const { token } = await createSignedInUser([
+    "Fantasy",
+    "Mystery",
+    "Horror",
+    "Poetry",
+    "Romance",
+    "Thriller",
+  ]);
+  clearOpenLibraryCache();
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let started = 0;
+  const releases: (() => void)[] = [];
+
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    const id = ++started;
+    const subject =
+      /^subject:"(.*)"$/.exec(url.searchParams.get("q") ?? "")?.[1] ?? "";
+    if (id <= 4) {
+      await new Promise<void>((resolve) => {
+        releases.push(resolve);
+        if (releases.length === 4) {
+          for (const release of releases) release();
+        }
+      });
+    }
+    inFlight -= 1;
+    return json({
+      docs: [{ key: `/works/OL${id}W`, title: `${subject} pick` }],
+    });
+  };
+
+  const titles = await recommendedTitles(token);
+  assert.equal(maxInFlight, 4);
+  assert.equal(titles.length, 6);
+});
+
+test("aborts upstream genre fetches when the client disconnects", async () => {
+  const { token } = await createSignedInUser(["Fantasy"]);
+  clearOpenLibraryCache();
+
+  let releaseStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    releaseStarted = resolve;
+  });
+  let upstreamAborted!: () => void;
+  const aborted = new Promise<void>((resolve) => {
+    upstreamAborted = resolve;
+  });
+
+  globalThis.fetch = async (_input, init) => {
+    releaseStarted();
+    return new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener(
+        "abort",
+        () => {
+          upstreamAborted();
+          reject(
+            init.signal?.reason ?? new DOMException("Aborted", "AbortError"),
+          );
+        },
+        { once: true },
+      );
+    });
+  };
+
+  const client = new AbortController();
+  const request = originalFetch(`${baseUrl}/api/recommendations`, {
+    headers: { cookie: `session=${token}` },
+    signal: client.signal,
+  });
+
+  await started;
+  client.abort();
+  await assert.rejects(request, { name: "AbortError" });
+  await aborted;
 });

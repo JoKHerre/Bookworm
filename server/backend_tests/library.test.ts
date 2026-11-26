@@ -324,6 +324,17 @@ test("COL-03 returns not found for a missing row and repeated removal", async ()
   assert.equal((await rowsForBook(savedBook.bookKey)).length, 0);
 });
 
+test("COL-02-T-2 rejects an unauthenticated library list and returns empty list for a new user", async () => {
+  const unauthed = await getLibrary();
+  assert.equal(unauthed.status, 401);
+  assert.deepEqual(await unauthed.json(), { error: "Not logged in" });
+
+  const emptyUser = await createSignedInUser();
+  const empty = await getLibrary(emptyUser.token);
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), { books: [] });
+});
+
 test("COL-02-T-2 includes reading status in the signed-in user's library", async () => {
   const user = await createSignedInUser();
   const otherUser = await createSignedInUser();
