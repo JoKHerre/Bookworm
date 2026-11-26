@@ -14,6 +14,7 @@ const SOURCE_REQUEST_TIMEOUT_MS = 5_000;
 const LOOKUP_TIMEOUT_MS = 20_000;
 const WARNING_CACHE_TTL_MS = 60 * 60 * 1_000;
 const WARNING_CACHE_MAX_ENTRIES = 500;
+const MAX_QUEUED_SOURCE_REQUESTS = 20;
 
 type CachedWarnings = Exclude<
   ContentWarningsResponse,
@@ -28,7 +29,8 @@ const warningCache = new PromiseCache<CachedWarnings>(
   WARNING_CACHE_TTL_MS,
   WARNING_CACHE_MAX_ENTRIES,
 );
-let sourceQueue: Promise<unknown> = Promise.resolve();
+const sourceWaiters: (() => void)[] = [];
+let sourceRequestActive = false;
 
 export function clearContentWarningsCache() {
   warningCache.clear();
@@ -77,19 +79,44 @@ function entryUrl(value: string) {
   return url;
 }
 
-function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    promise.then(resolve, reject).finally(() => {
+function acquireSourceSlot(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  if (!sourceRequestActive) {
+    sourceRequestActive = true;
+    return Promise.resolve();
+  }
+  if (sourceWaiters.length >= MAX_QUEUED_SOURCE_REQUESTS) {
+    return Promise.reject(new Error("Content warning lookup queue is full"));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const start = () => {
       signal.removeEventListener("abort", onAbort);
-    });
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) {
+        reject(signal.reason);
+        drainSourceQueue();
+        return;
+      }
+      sourceRequestActive = true;
+      resolve();
+    };
+    const onAbort = () => {
+      const index = sourceWaiters.indexOf(start);
+      if (index !== -1) sourceWaiters.splice(index, 1);
+      reject(signal.reason);
+    };
+    sourceWaiters.push(start);
+    signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-function fetchSourcePage(url: URL, signal: AbortSignal) {
-  const request = sourceQueue.then(async () => {
+function drainSourceQueue() {
+  const next = sourceWaiters.shift();
+  if (next) next();
+}
+
+async function fetchSourcePage(url: URL, signal: AbortSignal) {
+  await acquireSourceSlot(signal);
+  try {
     signal.throwIfAborted();
 
     const response = await fetch(url, {
@@ -109,9 +136,10 @@ function fetchSourcePage(url: URL, signal: AbortSignal) {
       throw new Error("Unable to read warning source page");
     }
     return await response.text();
-  });
-  sourceQueue = request.catch(() => {});
-  return abortable(request, signal);
+  } finally {
+    sourceRequestActive = false;
+    drainSourceQueue();
+  }
 }
 
 function findEntryUrl(html: string, book: BookMetadata) {

@@ -8,12 +8,14 @@ const [
   { db, pool },
   { sessions, users },
   { deleteExpiredSessions },
+  { isSecureCookie },
   { hashPassword, verifyPassword },
   { createApp },
 ] = await Promise.all([
   import("../src/db/index.ts"),
   import("../src/db/schema.ts"),
   import("../src/db/session.ts"),
+  import("../src/auth/cookie.ts"),
   import("../src/auth/password.ts"),
   import("../src/app.ts"),
 ]);
@@ -413,5 +415,18 @@ test("deleteExpiredSessions removes only expired sessions", async () => {
   assert.equal(
     (await db.select().from(sessions).where(eq(sessions.id, activeId))).length,
     1,
+  );
+});
+
+test("isSecureCookie follows NODE_ENV=production unless COOKIE_SECURE overrides it", () => {
+  assert.equal(isSecureCookie({ NODE_ENV: "development" }), false);
+  assert.equal(isSecureCookie({ NODE_ENV: "production" }), true);
+  assert.equal(
+    isSecureCookie({ NODE_ENV: "development", COOKIE_SECURE: "true" }),
+    true,
+  );
+  assert.equal(
+    isSecureCookie({ NODE_ENV: "production", COOKIE_SECURE: "false" }),
+    false,
   );
 });

@@ -5,7 +5,8 @@ import {
   openLibrarySimilarSearchResponse,
   openLibraryWork,
   openLibraryWorkRecord,
-  openLibraryAuthor,
+  openLibraryAuthorKey,
+  openLibraryAuthorRecord,
   openLibraryEditionsResponse,
 } from "./openLibrarySchemas.ts";
 
@@ -403,10 +404,21 @@ function getWork(key: string, signal?: AbortSignal) {
 function getAuthorName(key: string, signal?: AbortSignal) {
   return authorNameCache.get(
     key,
-    (shared) =>
-      fetchOpenLibrary(`${key}.json`, openLibraryAuthor, shared).then(
-        ({ name }) => name,
-      ),
+    async (shared) => {
+      let current = openLibraryAuthorKey.parse(key);
+      for (let hop = 0; hop <= MAX_WORK_REDIRECTS; hop++) {
+        const record = await fetchOpenLibrary(
+          `${current}.json`,
+          openLibraryAuthorRecord,
+          shared,
+        );
+        if (!("location" in record)) {
+          return record.name;
+        }
+        current = openLibraryAuthorKey.parse(record.location);
+      }
+      throw new OpenLibraryError(`Too many redirects from ${key}`, 502);
+    },
     signal,
   );
 }

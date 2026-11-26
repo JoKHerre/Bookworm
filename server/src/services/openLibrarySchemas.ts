@@ -57,6 +57,13 @@ export const openLibraryEditionsResponse = z.object({
   entries: z.array(openLibraryEdition),
 });
 
+export const openLibraryAuthorKey = z.string().regex(/^\/authors\/OL\d+A$/);
+
 export const openLibraryAuthor = z.object({
   name: z.string().optional(),
 });
+
+export const openLibraryAuthorRecord = z.union([
+  openLibraryRedirect,
+  openLibraryAuthor,
+]);

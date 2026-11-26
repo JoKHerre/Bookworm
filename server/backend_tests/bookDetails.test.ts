@@ -187,3 +187,41 @@ test("GET /api/books/details validates key and maps 404 and 502", async () => {
     error: "Unable to retrieve book details",
   });
 });
+
+test("GET /api/books/details follows merged author redirects and degrades gracefully on bad author redirects", async () => {
+  stubOpenLibrary((url) => {
+    if (url.pathname === "/works/OL30W.json") {
+      return jsonResponse({
+        key: "/works/OL30W",
+        title: "Redirected Author Book",
+        authors: [
+          { author: { key: "/authors/OL100A" } },
+          { author: { key: "/authors/OL200A" } },
+        ],
+      });
+    }
+    if (url.pathname === "/authors/OL100A.json") {
+      return jsonResponse({
+        type: { key: "/type/redirect" },
+        location: "/authors/OL101A",
+      });
+    }
+    if (url.pathname === "/authors/OL101A.json") {
+      return jsonResponse({ name: "Canonical Author" });
+    }
+    if (url.pathname === "/authors/OL200A.json") {
+      return jsonResponse({
+        type: { key: "/type/redirect" },
+        location: "/authors/OL200A",
+      });
+    }
+    throw new Error(`Unexpected path: ${url.pathname}`);
+  });
+
+  const res = await originalFetch(
+    `${baseUrl}/api/books/details?key=/works/OL30W`,
+  );
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { authors: string[] };
+  assert.deepEqual(body.authors, ["Canonical Author"]);
+});
