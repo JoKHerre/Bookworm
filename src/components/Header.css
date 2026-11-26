@@ -35,7 +35,8 @@
 
 /* style of navigation links */
 .main-nav a {
-  color: rgba(245, 239, 227, 0.82);
+  padding-block: 6px;
+  color: var(--cream-muted);
   font-size: 0.95rem;
   font-weight: 500;
   text-decoration: none;
@@ -59,10 +60,10 @@
 
 /* log out button, styled to match the nav links */
 .main-nav .nav-auth-button {
-  padding: 0;
+  padding: 6px 0;
   border: none;
   background: none;
-  color: rgba(245, 239, 227, 0.82);
+  color: var(--cream-muted);
   font: inherit;
   font-size: 0.95rem;
   font-weight: 500;
@@ -71,8 +72,21 @@
   transition: color 0.2s ease;
 }
 
-.main-nav .nav-auth-button:hover {
+.main-nav .nav-auth-button:hover:not(:disabled) {
   color: var(--gold-light);
+}
+
+.main-nav .nav-auth-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.site-header-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--gold-light);
+  font-size: 0.85rem;
+  text-align: right;
 }
 
 /* adds visible outline to components, when user tabs to different links using keyboard */
@@ -97,7 +111,7 @@
   /* 12px keeps the logo and nav on one row at 375px wide */
   .site-header {
     gap: 12px;
-    padding-block: 14px;
+    padding-block: 10px;
   }
 
   .site-logo {
@@ -111,5 +125,11 @@
   .main-nav a,
   .main-nav .nav-auth-button {
     font-size: 0.85rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .main-nav {
+    margin-left: 0;
   }
 }

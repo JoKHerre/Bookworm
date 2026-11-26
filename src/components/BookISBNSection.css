@@ -34,12 +34,20 @@
 }
 
 .book-isbns :is(select, button) {
-  padding: 6px 8px;
+  padding: 6px 10px;
   border: 1px solid var(--tan);
   border-radius: 6px;
   background: var(--cream);
   color: inherit;
   font: inherit;
+}
+
+.book-isbns button:hover:not(:disabled) {
+  background: var(--gold-wash);
+}
+
+.book-isbns [role="alert"] {
+  color: var(--error);
 }
 
 .book-isbns button:disabled {
@@ -72,11 +80,17 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font: 13px monospace;
+  font: 13px var(--mono);
   overflow-wrap: anywhere;
 }
 
 .book-isbns :is(summary, select, button, .isbn-results):focus-visible {
   outline: 3px solid var(--gold);
   outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .book-isbns select {
+    font-size: 16px;
+  }
 }

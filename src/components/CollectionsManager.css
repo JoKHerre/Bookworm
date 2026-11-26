@@ -27,6 +27,11 @@
   overflow-wrap: anywhere;
 }
 
+.collections-manager [role="alert"],
+.collections-manager [role="alert"] p {
+  color: var(--error);
+}
+
 .collections-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
@@ -121,11 +126,11 @@
 }
 
 .collections-row > .collections-actions button {
-  min-height: 32px;
-  padding: 4px 8px;
+  min-height: 36px;
+  padding: 6px 10px;
   border-color: transparent;
   background: transparent;
-  font-size: 0.78rem;
+  font-size: 0.82rem;
 }
 
 .collections-manager .collections-button--primary {

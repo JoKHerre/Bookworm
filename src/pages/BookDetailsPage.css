@@ -1,16 +1,14 @@
 .book-details {
   flex: 1;
-  min-height: 100vh;
   padding: var(--page-top) var(--page-inline) var(--page-bottom);
   background: var(--cream);
   color: var(--olive);
-  box-sizing: border-box;
   width: 100%;
-  margin-inline: auto;
   text-align: left;
 }
 
 .back-button {
+  max-width: 100%;
   font: inherit;
   font-weight: 600;
   padding: 10px 20px;
@@ -18,6 +16,8 @@
   background: transparent;
   border: 1.5px solid var(--olive);
   border-radius: 10px;
+  overflow-wrap: anywhere;
+  text-align: left;
   cursor: pointer;
   transition:
     background 0.15s,
@@ -135,6 +135,17 @@
   font-size: 0.85rem;
 }
 
+.book-rating-group > p.book-rating-error,
+.book-save-group > [role="alert"],
+.library-availability [role="alert"] {
+  color: var(--error);
+}
+
+.book-save-group > [role="alert"] {
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+
 .save-library-button {
   max-width: 100%;
   padding: 11px 18px;
@@ -143,7 +154,7 @@
   background: var(--olive);
   color: var(--cream);
   font: inherit;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease;
 }
@@ -159,7 +170,7 @@
 
 .save-library-button:disabled {
   opacity: 0.7;
-  cursor: wait;
+  cursor: not-allowed;
 }
 
 .book-summary {
@@ -181,6 +192,12 @@
   text-align: left;
 }
 
+.library-records {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .library-record {
   margin-bottom: 12px;
 }
@@ -188,6 +205,7 @@
 .library-record-title {
   margin: 0 0 4px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .library-record-title a {
@@ -197,6 +215,7 @@
 .library-record-meta {
   margin: 0;
   color: var(--olive-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .library-availability .branches {
@@ -204,9 +223,11 @@
   padding: 0;
   list-style: none;
   line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 
 .availability-retry-button {
+  margin-top: 12px;
   padding: 8px 14px;
   border: 1px solid var(--olive);
   border-radius: 8px;
@@ -228,6 +249,7 @@
 .book-summary p {
   line-height: 1.7;
   font-size: 16px;
+  overflow-wrap: anywhere;
 }
 
 .book-summary p + p {

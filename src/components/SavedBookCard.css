@@ -1,6 +1,6 @@
 .saved-book-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
   gap: 16px;
   margin: 0;
   padding: 24px 0 0;
@@ -8,8 +8,12 @@
 }
 
 .saved-book-card {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   padding: 12px;
+  border: 1px solid var(--tan);
+  border-radius: 10px;
   background: var(--cream-card);
 }
 
@@ -18,6 +22,7 @@
   width: 100%;
   height: 210px;
   object-fit: contain;
+  border-radius: 6px;
   background: var(--tan-cover);
 }
 
@@ -32,6 +37,10 @@
     var(--tan-cover);
 }
 
+.saved-book-details {
+  flex: 1;
+}
+
 .saved-book-details h3 {
   margin: 12px 0 4px;
   color: var(--olive);
@@ -39,6 +48,7 @@
   font-size: 0.9rem;
   font-weight: 700;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .saved-book-title {
@@ -60,15 +70,16 @@
 
 .saved-book-title:focus-visible {
   border-radius: 2px;
-  outline: 2px solid var(--gold);
+  outline: 3px solid var(--gold);
   outline-offset: 3px;
 }
 
 .saved-book-details p {
   margin: 0;
   color: var(--olive-text-secondary);
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .saved-book-card-status {
@@ -80,19 +91,19 @@
 
 .saved-book-card-status select {
   width: 100%;
-  min-height: 30px;
-  padding: 3px 12px;
-  border: none;
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid var(--tan);
   border-radius: 999px;
   background: var(--cream);
   color: var(--olive);
   font: inherit;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   cursor: pointer;
 }
 
 .saved-book-card-status select:focus-visible {
-  outline: 2px solid var(--olive);
+  outline: 3px solid var(--gold);
   outline-offset: 2px;
 }
 
@@ -104,35 +115,58 @@
 .saved-book-status-message,
 .saved-book-status-error {
   color: var(--olive-text-secondary);
-  font-size: 0.7rem;
+  font-size: 0.78rem;
   line-height: 1.4;
 }
 
 .saved-book-status-error {
-  color: var(--olive);
+  color: var(--error);
 }
 
 .saved-book-remove {
-  min-height: 24px;
-  margin-top: 14px;
-  padding: 2px 8px;
+  align-self: flex-start;
+  min-height: 34px;
+  margin-top: 12px;
+  padding: 6px 12px;
   border: 1px solid var(--olive);
-  border-radius: 5px;
+  border-radius: 8px;
   background: transparent;
   color: var(--olive);
   font: inherit;
-  font-size: 0.74rem;
-  font-weight: 650;
+  font-size: 0.78rem;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.saved-book-remove:hover {
+.saved-book-remove:hover:not(:disabled) {
   background: var(--tan);
+}
+
+.saved-book-remove:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .saved-book-remove:focus-visible {
   outline: 3px solid var(--gold);
   outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .saved-book-card-status select {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .saved-book-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .saved-book-cover {
+    height: 170px;
+  }
 }
 
 .saved-book-cover--loading {
