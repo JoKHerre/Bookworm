@@ -73,8 +73,8 @@ async function seedNote(
   return note;
 }
 
-function storedNotes(userId: number) {
-  return db
+async function storedNotes(userId: number): Promise<BookNote[]> {
+  return await db
     .select()
     .from(bookNotes)
     .where(eq(bookNotes.userId, userId))
