@@ -1,8 +1,8 @@
 import { Router, type Response } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import z from "zod";
 import { db } from "../db/index.ts";
-import { savedBooks } from "../db/schema.ts";
+import { bookNotes, savedBooks } from "../db/schema.ts";
 import { requireAuth } from "../auth/middleware.ts";
 import { parsePositiveId } from "./params.ts";
 import { IMPORT_MAX_ROWS } from "../../../shared/bookImport.ts";
@@ -40,9 +40,18 @@ libraryRouter.get("/", async (_req, res: Response<LibraryResponse<Date>>) => {
       bookKey: savedBooks.bookKey,
       createdAt: savedBooks.createdAt,
       readingStatus: savedBooks.readingStatus,
+      noteCount: count(bookNotes.id),
     })
     .from(savedBooks)
-    .where(eq(savedBooks.userId, res.locals.user!.id));
+    .leftJoin(
+      bookNotes,
+      and(
+        eq(bookNotes.userId, savedBooks.userId),
+        eq(bookNotes.bookKey, savedBooks.bookKey),
+      ),
+    )
+    .where(eq(savedBooks.userId, res.locals.user!.id))
+    .groupBy(savedBooks.id);
 
   res.json({ books });
 });
