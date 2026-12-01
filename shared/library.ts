@@ -12,8 +12,12 @@ export interface SavedBook<D = string> {
 }
 
 // GET /api/library
+export interface LibraryBook<D = string> extends SavedBook<D> {
+  noteCount: number;
+}
+
 export interface LibraryResponse<D = string> {
-  books: SavedBook<D>[];
+  books: LibraryBook<D>[];
 }
 
 // POST /api/library

@@ -114,3 +114,54 @@ describe("SavedBookCard", () => {
     },
   );
 });
+
+describe("COL-08-T-3 note shortcuts", () => {
+  it.each([1, 3])(
+    "displays positive note shortcuts on library cards (%i)",
+    async (noteCount) => {
+      const callbacks = props();
+      const onViewNotes = vi.fn();
+      render(
+        <ul>
+          <SavedBookCard
+            {...callbacks}
+            removeFrom="library"
+            noteCount={noteCount}
+            onViewNotes={onViewNotes}
+          />
+        </ul>,
+      );
+      const button = screen.getByRole("button", {
+        name: `View ${noteCount} ${noteCount === 1 ? "note" : "notes"} for Dune`,
+      });
+      expect(button).toHaveTextContent(
+        `${noteCount} ${noteCount === 1 ? "note" : "notes"}`,
+      );
+      await userEvent.click(button);
+      expect(onViewNotes).toHaveBeenCalledOnce();
+      expect(callbacks.onViewBook).not.toHaveBeenCalled();
+      await userEvent.click(
+        screen.getByRole("button", { name: "View details for Dune" }),
+      );
+      expect(callbacks.onViewBook).toHaveBeenCalledOnce();
+    },
+  );
+  it("hides zero and unknown counts and preserves collection cards", () => {
+    const { rerender } = render(
+      <ul>
+        <SavedBookCard {...props()} noteCount={0} onViewNotes={vi.fn()} />
+      </ul>,
+    );
+    expect(
+      screen.queryByRole("button", { name: /View .* notes? for/ }),
+    ).not.toBeInTheDocument();
+    rerender(
+      <ul>
+        <SavedBookCard {...props()} />
+      </ul>,
+    );
+    expect(
+      screen.queryByRole("button", { name: /View .* notes? for/ }),
+    ).not.toBeInTheDocument();
+  });
+});
