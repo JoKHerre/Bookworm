@@ -1,0 +1,98 @@
+.book-notes {
+  margin-top: 40px;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.book-notes h2 {
+  color: var(--olive);
+  font-size: 24px;
+  border-bottom: 1.5px solid var(--tan);
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+
+.book-notes-privacy,
+.book-note-reference,
+.book-note-date {
+  color: var(--olive-text-secondary);
+  font-size: 0.875rem;
+}
+
+.book-notes-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 0;
+  margin: 20px 0 0;
+  list-style: none;
+}
+
+.book-note-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--tan);
+  border-radius: 10px;
+  background: var(--cream-card);
+}
+
+.book-note-text,
+.book-note-reference {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.book-note-text {
+  margin: 0;
+}
+
+.book-note-reference {
+  margin: 12px 0 0;
+}
+
+.book-note-reference-label {
+  font-weight: 600;
+}
+
+.book-note-date {
+  margin: 12px 0 0;
+}
+
+.book-notes-button {
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--olive);
+  border-radius: 8px;
+  background: var(--olive);
+  color: var(--cream);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.book-notes-button:hover {
+  background: var(--olive-hover);
+}
+
+.book-notes-button:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.book-notes-button.book-note-expand {
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--olive);
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.book-note-expand:hover {
+  color: var(--olive-hover);
+}
