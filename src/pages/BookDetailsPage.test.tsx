@@ -54,6 +54,7 @@ function LoginDestination() {
     <p>
       Login page, back to{" "}
       {(location.state as AuthLocationState | null)?.from?.pathname}
+      {(location.state as AuthLocationState | null)?.from?.hash}
     </p>
   );
 }
@@ -1179,4 +1180,64 @@ describe("BookDetailsPage", () => {
       ).toBeInTheDocument();
     });
   });
+});
+
+it("COL-08-T-3 focuses the notes hash once after canonical book loading", async () => {
+  const previous = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "scrollIntoView",
+  );
+  const scroll = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: scroll,
+  });
+  try {
+    vi.mocked(getBookDetails).mockImplementation(async () => ({
+      ...BOOK,
+      key: "/works/OL9W",
+    }));
+    vi.mocked(getNotes).mockResolvedValue([]);
+    renderWithProviders(
+      <Routes>
+        <Route path="/books/*" element={<BookDetailsPage />} />
+      </Routes>,
+      {
+        route: "/books/works/OL1W#my-notes",
+        user: USER,
+      },
+    );
+    const heading = await screen.findByRole("heading", { name: "My Notes" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAttribute("id", "my-notes");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(getNotes).toHaveBeenCalledWith(
+      "/works/OL9W",
+      expect.any(AbortSignal),
+    );
+    await screen.findByText("No notes yet for this book.");
+    await userEvent.click(screen.getByRole("button", { name: "Add note" }));
+    expect(scroll).toHaveBeenCalledTimes(1);
+  } finally {
+    if (previous)
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", previous);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+});
+
+it("COL-08-T-3 preserves the notes destination through login", async () => {
+  vi.mocked(getBookDetails).mockResolvedValue(BOOK);
+  renderWithProviders(
+    <Routes>
+      <Route path="/books/*" element={<BookDetailsPage />} />
+      <Route path="/login" element={<LoginDestination />} />
+    </Routes>,
+    { route: "/books/works/OL1W#my-notes" },
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Log in to view notes" }),
+  );
+  expect(
+    screen.getByText("Login page, back to /books/works/OL1W#my-notes"),
+  ).toBeInTheDocument();
 });

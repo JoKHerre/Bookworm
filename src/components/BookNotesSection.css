@@ -96,3 +96,112 @@
 .book-note-expand:hover {
   color: var(--olive-hover);
 }
+
+.book-notes-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.book-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.book-notes-button.book-note-secondary {
+  background: transparent;
+  color: var(--olive);
+}
+
+.book-notes-button.book-note-delete {
+  color: var(--danger);
+}
+
+.book-notes-button.book-note-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.book-notes-button.book-note-danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+}
+
+.note-form,
+.note-delete-confirmation {
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid var(--tan);
+  border-radius: 10px;
+  background: var(--cream-card);
+  min-width: 0;
+}
+
+.book-note-card .note-form {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+
+.note-form h3 {
+  margin: 0 0 16px;
+}
+
+.note-form label {
+  display: block;
+  margin-top: 16px;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.note-form :is(textarea, input) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--tan);
+  border-radius: 6px;
+  background: var(--cream-card);
+  color: var(--olive);
+  font: inherit;
+}
+
+.note-form textarea {
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.note-form .note-counter {
+  margin: 4px 0 0;
+  text-align: right;
+  font-size: 0.875rem;
+  color: var(--olive-text-secondary);
+}
+
+.note-form .note-counter--over,
+.note-field-error,
+.note-form [role="alert"],
+.note-delete-confirmation [role="alert"] {
+  color: var(--error);
+}
+
+.note-field-error {
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+
+.note-form :is(textarea, input):focus-visible,
+.book-note-card:focus-visible,
+#my-notes:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.note-form [aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.book-note-message:not(:empty) {
+  margin-top: 12px;
+}
