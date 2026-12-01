@@ -197,7 +197,11 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
   // a merged book loads under its new key, so move the page there
   if (book && book.key !== bookKey) {
     return (
-      <Navigate to={bookDetailsPath(book.key)} replace state={location.state} />
+      <Navigate
+        to={`${bookDetailsPath(book.key)}${location.hash}`}
+        replace
+        state={location.state}
+      />
     );
   }
 
@@ -346,7 +350,11 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
       )}
 
       {!loading && !error && book && (
-        <BookNotesSection bookKey={book.key} onLogin={() => loginToFinish()} />
+        <BookNotesSection
+          bookKey={book.key}
+          onLogin={() => loginToFinish()}
+          focusOnMount={location.hash === "#my-notes"}
+        />
       )}
 
       {book && (
