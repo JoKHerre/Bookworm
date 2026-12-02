@@ -199,7 +199,7 @@ export async function checkIsbnAvailability(
   );
 
   const $ = cheerio.load(text);
-  const branches: Branches = Object.create(null) as Branches;
+  const branches: Branches = {};
   if (!$(".availability__table").length) {
     throw new Error("Unrecognized library catalog availability page");
   }
@@ -218,7 +218,7 @@ export async function checkIsbnAvailability(
   if (!Object.keys(branches).length && !allowsEmptyBranches) {
     throw new Error("Library catalog did not return branch availability");
   }
-  return availability.parse({ ...match, branches: { ...branches } });
+  return availability.parse({ ...match, branches });
 }
 
 const LIBRARY_SEARCH_MAX_RESULTS = 5;

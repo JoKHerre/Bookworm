@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { bookRatings, savedBooks, userGenres } from "../db/schema.ts";
 import { requireAuth } from "../auth/middleware.ts";
+import { withDisconnectSignal } from "./disconnect.ts";
 import { getGenreBooks } from "../services/openLibrary.ts";
 import type { ApiError } from "../../../shared/api.ts";
 import {
@@ -15,6 +16,8 @@ import { sortGenres } from "../../../shared/interests.ts";
 
 export const recommendationsRouter: Router = Router();
 recommendationsRouter.use(requireAuth);
+
+export const MAX_CONCURRENT_GENRE_REQUESTS = 4;
 
 // Take each genre's first book, then each genre's second, and so on, so one
 // genre doesn't crowd out the rest.
@@ -65,13 +68,7 @@ recommendationsRouter.get(
         .where(eq(bookRatings.userId, userId)),
     ]);
 
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once("close", onClose);
-
-    try {
+    await withDisconnectSignal(res, async (signal) => {
       const results: PromiseSettledResult<BookSearchResult[]>[] = new Array(
         genres.length,
       );
@@ -80,10 +77,7 @@ recommendationsRouter.get(
         while (next < genres.length) {
           const index = next++;
           try {
-            const value = await getGenreBooks(
-              genres[index]!,
-              controller.signal,
-            );
+            const value = await getGenreBooks(genres[index]!, signal);
             results[index] = { status: "fulfilled", value };
           } catch (reason) {
             results[index] = { status: "rejected", reason };
@@ -91,9 +85,12 @@ recommendationsRouter.get(
         }
       }
       await Promise.all(
-        Array.from({ length: Math.min(4, genres.length) }, worker),
+        Array.from(
+          { length: Math.min(MAX_CONCURRENT_GENRE_REQUESTS, genres.length) },
+          worker,
+        ),
       );
-      if (controller.signal.aborted || res.destroyed) return;
+      if (signal.aborted || res.destroyed) return;
 
       const lists: BookSearchResult[][] = [];
       results.forEach((result, i) => {
@@ -113,8 +110,6 @@ recommendationsRouter.get(
           books: mergeGenreBooks(lists, excludedKeys),
         }),
       );
-    } finally {
-      res.off("close", onClose);
-    }
+    });
   },
 );

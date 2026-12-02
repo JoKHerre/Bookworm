@@ -47,7 +47,7 @@ const languageCodes = {
   French: "fre",
 };
 
-const MAX_WORK_REDIRECTS = 3;
+const MAX_REDIRECTS = 3;
 
 // Works and authors rarely change, and the library page asks for every saved
 // book's details on each load, so keep them for an hour.
@@ -381,7 +381,7 @@ function getWork(key: string, signal?: AbortSignal) {
     key,
     async (shared) => {
       let current = key;
-      for (let hop = 0; hop <= MAX_WORK_REDIRECTS; hop++) {
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         const record = await fetchOpenLibrary(
           `${current}.json`,
           openLibraryWorkRecord,
@@ -406,7 +406,7 @@ function getAuthorName(key: string, signal?: AbortSignal) {
     key,
     async (shared) => {
       let current = openLibraryAuthorKey.parse(key);
-      for (let hop = 0; hop <= MAX_WORK_REDIRECTS; hop++) {
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         const record = await fetchOpenLibrary(
           `${current}.json`,
           openLibraryAuthorRecord,

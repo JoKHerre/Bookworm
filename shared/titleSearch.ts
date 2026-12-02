@@ -18,9 +18,11 @@ export type TitleSearchResponse = z.infer<typeof titleSearchResponse>;
 export const bookFormat = z.enum(["book", "ebook"]);
 export type BookFormat = z.infer<typeof bookFormat>;
 
+export const MAX_TITLE_SEARCH_LENGTH = 200;
+
 // GET /api/books/library-search?title=...&format=book|ebook
 export const titleSearchQuery = z.object({
-  title: z.string().trim().min(1).max(200),
+  title: z.string().trim().min(1).max(MAX_TITLE_SEARCH_LENGTH),
   format: bookFormat,
 });
 

@@ -5,6 +5,7 @@ import {
   type AvailabilityResponse,
 } from "../../shared/availability";
 import type { BookDetails } from "../../shared/books";
+import { MAX_TITLE_SEARCH_LENGTH } from "../../shared/titleSearch";
 import { getBookDetails, getBookAvailability } from "../api/books";
 import BookCollectionAssignment from "../components/BookCollectionAssignment";
 import "../components/Select.css";
@@ -452,7 +453,7 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
       {book && (
         <SimilarAtLibrarySection
           key={`${book.title}-book`}
-          title={book.title.slice(0, 200)}
+          title={book.title.slice(0, MAX_TITLE_SEARCH_LENGTH)}
           format="book"
           heading="Similar Books available at Santa Cruz Public Library"
         />
@@ -460,7 +461,7 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
       {book && (
         <SimilarAtLibrarySection
           key={`${book.title}-ebook`}
-          title={book.title.slice(0, 200)}
+          title={book.title.slice(0, MAX_TITLE_SEARCH_LENGTH)}
           format="ebook"
           heading="Similar eBooks available at Santa Cruz Public Library"
         />
