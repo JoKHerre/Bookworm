@@ -9,6 +9,7 @@ import { getBookDetails, getBookAvailability } from "../api/books";
 import BookCollectionAssignment from "../components/BookCollectionAssignment";
 import "../components/Select.css";
 import BookISBNSection from "../components/BookISBNSection";
+import BookNotesSection from "../components/BookNotesSection";
 import SimilarBooks from "../components/SimilarBooks";
 import { bookDetailsPath, type BookDetailsLocationState } from "../routes";
 import { getRatings, saveRating } from "../api/ratings";
@@ -342,6 +343,10 @@ function BookDetailsContent({ bookKey }: { bookKey: string }) {
             ))}
           </div>
         </section>
+      )}
+
+      {!loading && !error && book && (
+        <BookNotesSection bookKey={book.key} onLogin={() => loginToFinish()} />
       )}
 
       {book && (

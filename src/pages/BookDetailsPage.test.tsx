@@ -19,6 +19,7 @@ import {
   searchLibraryByTitle,
 } from "../api/books";
 import { getRatings, saveRating } from "../api/ratings";
+import { getNotes } from "../api/notes";
 import type { AuthLocationState } from "../routes";
 import { jsonResponse, renderWithProviders } from "../test/renderWithProviders";
 import BookDetailsPage from "./BookDetailsPage";
@@ -30,6 +31,7 @@ vi.mock("../api/collections", async (importOriginal) => ({
 }));
 vi.mock("../api/books");
 vi.mock("../api/ratings");
+vi.mock("../api/notes");
 
 const BOOK: BookDetails = {
   key: "/works/OL1W",
@@ -74,6 +76,7 @@ function renderDetails(
 
 describe("BookDetailsPage", () => {
   beforeEach(() => {
+    vi.mocked(getNotes).mockReset().mockResolvedValue([]);
     vi.mocked(listCollectionsForBook).mockResolvedValue([]);
     vi.mocked(addBookToCollection).mockImplementation(async (_id, bookKey) => ({
       id: 9,
@@ -91,6 +94,94 @@ describe("BookDetailsPage", () => {
     });
     vi.mocked(getBookISBNs).mockRejectedValue(new Error("unused"));
     vi.mocked(getSimilarBooks).mockReset().mockResolvedValue({ books: [] });
+  });
+
+  it("COL-08-T-4 integrates notes for the resolved book", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ books: [] })),
+    );
+    vi.mocked(getBookDetails).mockImplementation(async () => ({
+      ...BOOK,
+      key: "/works/OL9W",
+    }));
+    vi.mocked(getNotes).mockResolvedValue([
+      {
+        id: 1,
+        bookKey: "/works/OL9W",
+        content: "Saved thought",
+        reference: null,
+        createdAt: "2026-01-01T12:00:00.000Z",
+        updatedAt: "2026-01-01T12:00:00.000Z",
+      },
+    ]);
+    renderDetails({ user: USER });
+    expect(await screen.findByText("Saved thought")).toBeInTheDocument();
+    expect(getNotes).toHaveBeenCalledExactlyOnceWith(
+      "/works/OL9W",
+      expect.any(AbortSignal),
+    );
+    const notes = screen.getByRole("region", { name: "My Notes" });
+    const tags = screen.getByRole("heading", { name: "Tags" });
+    const availability = screen.getByRole("heading", {
+      name: "Library Availability",
+    });
+    expect(
+      tags.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      notes.compareDocumentPosition(availability) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Save to My Library" }),
+    ).toBeInTheDocument();
+  });
+
+  it("COL-08-T-4 does not request notes for loading or failed book details", async () => {
+    let reject!: (error: Error) => void;
+    vi.mocked(getBookDetails).mockReturnValue(
+      new Promise((_resolve, rej) => {
+        reject = rej;
+      }),
+    );
+    renderDetails({ user: USER });
+    expect(
+      screen.queryByRole("region", { name: "My Notes" }),
+    ).not.toBeInTheDocument();
+    expect(getNotes).not.toHaveBeenCalled();
+    await act(async () => reject(new Error("Book not found")));
+    expect(await screen.findByText("Book not found")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "My Notes" }),
+    ).not.toBeInTheDocument();
+    expect(getNotes).not.toHaveBeenCalled();
+  });
+
+  it("COL-08-T-4 keeps book content usable when notes fail", async () => {
+    vi.mocked(getNotes).mockRejectedValue(new Error("Notes unavailable"));
+    renderDetails({ user: USER });
+    const notes = await screen.findByRole("region", { name: "My Notes" });
+    expect(await within(notes).findByRole("alert")).toHaveTextContent(
+      "Could not load your notes.",
+    );
+    expect(screen.getByText("A desert planet.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save to My Library" }),
+    ).toBeEnabled();
+    await userEvent.click(screen.getByRole("radio", { name: "4 stars" }));
+    expect(await screen.findByText("Rating saved.")).toBeInTheDocument();
+  });
+
+  it("COL-08-T-4 returns to the book after notes login", async () => {
+    renderDetails();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Log in to view notes" }),
+    );
+    expect(
+      screen.getByText("Login page, back to /books/works/OL1W"),
+    ).toBeInTheDocument();
+    expect(getNotes).not.toHaveBeenCalled();
   });
 
   it("COL-05-T-3 adds a book directly without a separate library save", async () => {
