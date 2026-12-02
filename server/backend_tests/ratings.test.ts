@@ -5,6 +5,7 @@ import {
   createTestBookKey,
   eq,
   startTestServer,
+  stubUnmergedWorks,
 } from "./test-utils.ts";
 
 assertTestDatabaseUrl();
@@ -25,6 +26,7 @@ const [
 const createdUserIds = new Set<number>();
 let emailCounter = 0;
 let closeServer: () => Promise<void>;
+let restoreFetch: () => void;
 let baseUrl: string;
 
 // insert a temporary user and session, then return the user's ID and session token
@@ -69,10 +71,12 @@ async function rowsForBook(bookKey: string) {
 }
 
 before(async () => {
+  restoreFetch = stubUnmergedWorks();
   ({ baseUrl, close: closeServer } = await startTestServer(createApp()));
 });
 
 after(async () => {
+  restoreFetch();
   try {
     await closeServer();
   } finally {

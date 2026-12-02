@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { Router, type Response } from "express";
-import { db } from "../db/index.ts";
+import { withBookIdentity } from "../services/bookIdentity.ts";
 import { bookRatings } from "../db/schema.ts";
 import { requireAuth } from "../auth/middleware.ts";
 import type { ApiError } from "../../../shared/api.ts";
@@ -25,15 +25,22 @@ ratingsRouter.get(
     }
     const { bookKey } = parsed.data;
 
-    const ratings = await db
-      .select({ bookKey: bookRatings.bookKey, rating: bookRatings.rating })
-      .from(bookRatings)
-      .where(
-        and(
-          eq(bookRatings.userId, res.locals.user!.id),
-          bookKey === undefined ? undefined : eq(bookRatings.bookKey, bookKey),
-        ),
-      );
+    const ratings = await withBookIdentity(
+      res.locals.user!.id,
+      bookKey ? [bookKey] : [],
+      async (tx, canonical) =>
+        tx
+          .select({ bookKey: bookRatings.bookKey, rating: bookRatings.rating })
+          .from(bookRatings)
+          .where(
+            and(
+              eq(bookRatings.userId, res.locals.user!.id),
+              bookKey === undefined
+                ? undefined
+                : eq(bookRatings.bookKey, canonical(bookKey)),
+            ),
+          ),
+    );
 
     res.json({ ratings });
   },
@@ -51,18 +58,26 @@ ratingsRouter.put(
     }
 
     // insert a new rating, or update the existing one for this (user, book) pair
-    const [savedRating] = await db
-      .insert(bookRatings)
-      .values({
-        userId: res.locals.user!.id,
-        bookKey: parsed.data.bookKey,
-        rating: parsed.data.rating,
-      })
-      .onConflictDoUpdate({
-        target: [bookRatings.userId, bookRatings.bookKey],
-        set: { rating: parsed.data.rating, updatedAt: new Date() },
-      })
-      .returning({ bookKey: bookRatings.bookKey, rating: bookRatings.rating });
+    const [savedRating] = await withBookIdentity(
+      res.locals.user!.id,
+      [parsed.data.bookKey],
+      async (tx, canonical) =>
+        tx
+          .insert(bookRatings)
+          .values({
+            userId: res.locals.user!.id,
+            bookKey: canonical(parsed.data.bookKey),
+            rating: parsed.data.rating,
+          })
+          .onConflictDoUpdate({
+            target: [bookRatings.userId, bookRatings.bookKey],
+            set: { rating: parsed.data.rating, updatedAt: new Date() },
+          })
+          .returning({
+            bookKey: bookRatings.bookKey,
+            rating: bookRatings.rating,
+          }),
+    );
 
     res.status(200).json(savedRating);
   },

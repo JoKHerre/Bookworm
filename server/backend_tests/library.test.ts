@@ -6,6 +6,7 @@ import {
   createTestBookKey,
   eq,
   startTestServer,
+  stubUnmergedWorks,
 } from "./test-utils.ts";
 
 assertTestDatabaseUrl();
@@ -27,6 +28,7 @@ const [
 const createdUserIds = new Set<number>();
 let emailCounter = 0;
 let closeServer: () => Promise<void>;
+let restoreFetch: () => void;
 let baseUrl: string;
 
 // insert a temporary user with a unique email and a placeholder password hash, then return new user's ID and a session token
@@ -109,11 +111,13 @@ async function rowsForBook(bookKey: string) {
 
 // before tests, create an express app with the necessary installations
 before(async () => {
+  restoreFetch = stubUnmergedWorks();
   ({ baseUrl, close: closeServer } = await startTestServer(createApp()));
 });
 
 // after tests, close the server and db connection, and delete any remaining test users
 after(async () => {
+  restoreFetch();
   try {
     await closeServer();
   } finally {
@@ -158,6 +162,7 @@ test("COL-01-T-3 saves a book for the signed-in user", async () => {
     "bookKey",
     "createdAt",
     "id",
+    "readingStatus",
     "userId",
   ]);
   assert.equal(body.id > 0, true);

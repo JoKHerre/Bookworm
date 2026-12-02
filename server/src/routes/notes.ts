@@ -9,7 +9,10 @@ import {
   type BookNotesResponse,
 } from "../../../shared/notes.ts";
 import { requireAuth } from "../auth/middleware.ts";
-import { db } from "../db/index.ts";
+import {
+  withBookIdentity,
+  withUserBookLock,
+} from "../services/bookIdentity.ts";
 import { bookNotes } from "../db/schema.ts";
 import { parsePositiveId } from "./params.ts";
 
@@ -68,13 +71,19 @@ notesRouter.post(
       return;
     }
     try {
-      const [note] = await db
-        .insert(bookNotes)
-        .values({
-          ...parsed.data,
-          userId: res.locals.user!.id,
-        })
-        .returning(noteFields);
+      const [note] = await withBookIdentity(
+        res.locals.user!.id,
+        [parsed.data.bookKey],
+        async (tx, canonical) =>
+          tx
+            .insert(bookNotes)
+            .values({
+              ...parsed.data,
+              bookKey: canonical(parsed.data.bookKey),
+              userId: res.locals.user!.id,
+            })
+            .returning(noteFields),
+      );
       res.status(201).json(note!);
     } catch (error) {
       handleNoteWriteError(error, res);
@@ -91,16 +100,23 @@ notesRouter.get(
       return;
     }
     const { bookKey } = parsed.data;
-    const notes = await db
-      .select(noteFields)
-      .from(bookNotes)
-      .where(
-        and(
-          eq(bookNotes.userId, res.locals.user!.id),
-          bookKey === undefined ? undefined : eq(bookNotes.bookKey, bookKey),
-        ),
-      )
-      .orderBy(desc(bookNotes.updatedAt), desc(bookNotes.id));
+    const notes = await withBookIdentity(
+      res.locals.user!.id,
+      bookKey === undefined ? [] : [bookKey],
+      async (tx, canonical) =>
+        tx
+          .select(noteFields)
+          .from(bookNotes)
+          .where(
+            and(
+              eq(bookNotes.userId, res.locals.user!.id),
+              bookKey === undefined
+                ? undefined
+                : eq(bookNotes.bookKey, canonical(bookKey)),
+            ),
+          )
+          .orderBy(desc(bookNotes.updatedAt), desc(bookNotes.id)),
+    );
     res.json({ notes });
   },
 );
@@ -108,10 +124,12 @@ notesRouter.get(
 notesRouter.get(
   "/:noteId",
   async (req, res: Response<BookNoteResponse<Date> | ApiError>) => {
-    const [note] = await db
-      .select(noteFields)
-      .from(bookNotes)
-      .where(ownedNote(Number(req.params.noteId), res.locals.user!.id));
+    const [note] = await withBookIdentity(res.locals.user!.id, [], async (tx) =>
+      tx
+        .select(noteFields)
+        .from(bookNotes)
+        .where(ownedNote(Number(req.params.noteId), res.locals.user!.id)),
+    );
     if (!note) {
       res.status(404).json({ error: "Note not found" });
       return;
@@ -130,14 +148,16 @@ notesRouter.patch(
     }
     try {
       // A single scoped update preserves omitted fields without a read/write race.
-      const [note] = await db
-        .update(bookNotes)
-        .set({
-          ...parsed.data,
-          updatedAt: new Date(),
-        })
-        .where(ownedNote(Number(req.params.noteId), res.locals.user!.id))
-        .returning(noteFields);
+      const [note] = await withUserBookLock(res.locals.user!.id, async (tx) =>
+        tx
+          .update(bookNotes)
+          .set({
+            ...parsed.data,
+            updatedAt: new Date(),
+          })
+          .where(ownedNote(Number(req.params.noteId), res.locals.user!.id))
+          .returning(noteFields),
+      );
       if (!note) {
         res.status(404).json({ error: "Note not found" });
         return;
@@ -150,10 +170,12 @@ notesRouter.patch(
 );
 
 notesRouter.delete("/:noteId", async (req, res: Response<ApiError>) => {
-  const [deleted] = await db
-    .delete(bookNotes)
-    .where(ownedNote(Number(req.params.noteId), res.locals.user!.id))
-    .returning({ id: bookNotes.id });
+  const [deleted] = await withUserBookLock(res.locals.user!.id, async (tx) =>
+    tx
+      .delete(bookNotes)
+      .where(ownedNote(Number(req.params.noteId), res.locals.user!.id))
+      .returning({ id: bookNotes.id }),
+  );
   if (!deleted) {
     res.status(404).json({ error: "Note not found" });
     return;

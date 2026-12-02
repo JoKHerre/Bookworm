@@ -385,6 +385,16 @@ function getWork(key: string, signal?: AbortSignal) {
   );
 }
 
+// Resolve identity through the same cached redirect chain used by book details.
+export async function resolveBookKey(
+  workKey: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const key = openLibraryWorkKey.parse(workKey);
+  const work = await getWork(key, signal);
+  return openLibraryWorkKey.parse(work.key);
+}
+
 function getAuthorName(key: string, signal?: AbortSignal) {
   return authorNameCache.get(
     key,

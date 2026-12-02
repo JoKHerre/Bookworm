@@ -1,7 +1,10 @@
 import { Router, type Response } from "express";
 import { and, count, eq } from "drizzle-orm";
 import z from "zod";
-import { db } from "../db/index.ts";
+import {
+  withBookIdentity,
+  withUserBookLock,
+} from "../services/bookIdentity.ts";
 import { bookNotes, savedBooks } from "../db/schema.ts";
 import { requireAuth } from "../auth/middleware.ts";
 import { parsePositiveId } from "./params.ts";
@@ -34,24 +37,26 @@ libraryRouter.use(requireAuth);
 
 // GET /api/library: the signed-in user's saved books
 libraryRouter.get("/", async (_req, res: Response<LibraryResponse<Date>>) => {
-  const books = await db
-    .select({
-      id: savedBooks.id,
-      bookKey: savedBooks.bookKey,
-      createdAt: savedBooks.createdAt,
-      readingStatus: savedBooks.readingStatus,
-      noteCount: count(bookNotes.id),
-    })
-    .from(savedBooks)
-    .leftJoin(
-      bookNotes,
-      and(
-        eq(bookNotes.userId, savedBooks.userId),
-        eq(bookNotes.bookKey, savedBooks.bookKey),
-      ),
-    )
-    .where(eq(savedBooks.userId, res.locals.user!.id))
-    .groupBy(savedBooks.id);
+  const books = await withBookIdentity(res.locals.user!.id, [], async (tx) =>
+    tx
+      .select({
+        id: savedBooks.id,
+        bookKey: savedBooks.bookKey,
+        createdAt: savedBooks.createdAt,
+        readingStatus: savedBooks.readingStatus,
+        noteCount: count(bookNotes.id),
+      })
+      .from(savedBooks)
+      .leftJoin(
+        bookNotes,
+        and(
+          eq(bookNotes.userId, savedBooks.userId),
+          eq(bookNotes.bookKey, savedBooks.bookKey),
+        ),
+      )
+      .where(eq(savedBooks.userId, res.locals.user!.id))
+      .groupBy(savedBooks.id),
+  );
 
   res.json({ books });
 });
@@ -64,12 +69,19 @@ libraryRouter.delete("/:id", async (req, res: Response<ApiError>) => {
     return;
   }
 
-  const [deletedBook] = await db
-    .delete(savedBooks)
-    .where(
-      and(eq(savedBooks.id, id), eq(savedBooks.userId, res.locals.user!.id)),
-    )
-    .returning({ id: savedBooks.id });
+  const [deletedBook] = await withUserBookLock(
+    res.locals.user!.id,
+    async (tx) =>
+      tx
+        .delete(savedBooks)
+        .where(
+          and(
+            eq(savedBooks.id, id),
+            eq(savedBooks.userId, res.locals.user!.id),
+          ),
+        )
+        .returning({ id: savedBooks.id }),
+  );
 
   if (!deletedBook) {
     res.status(404).json({ error: "Book not found in your library" });
@@ -95,16 +107,23 @@ libraryRouter.patch(
       return;
     }
 
-    const [updatedBook] = await db
-      .update(savedBooks)
-      .set({ readingStatus: parsed.data.readingStatus })
-      .where(
-        and(eq(savedBooks.id, id), eq(savedBooks.userId, res.locals.user!.id)),
-      )
-      .returning({
-        id: savedBooks.id,
-        readingStatus: savedBooks.readingStatus,
-      });
+    const [updatedBook] = await withUserBookLock(
+      res.locals.user!.id,
+      async (tx) =>
+        tx
+          .update(savedBooks)
+          .set({ readingStatus: parsed.data.readingStatus })
+          .where(
+            and(
+              eq(savedBooks.id, id),
+              eq(savedBooks.userId, res.locals.user!.id),
+            ),
+          )
+          .returning({
+            id: savedBooks.id,
+            readingStatus: savedBooks.readingStatus,
+          }),
+    );
 
     if (!updatedBook) {
       res.status(404).json({ error: "Book not found in your library" });
@@ -125,21 +144,27 @@ libraryRouter.post(
       return;
     }
 
-    const [savedBook] = await db
-      .insert(savedBooks)
-      .values({
-        userId: res.locals.user!.id,
-        bookKey: parsed.data.bookKey,
-      })
-      .onConflictDoNothing({
-        target: [savedBooks.userId, savedBooks.bookKey],
-      })
-      .returning({
-        id: savedBooks.id,
-        userId: savedBooks.userId,
-        bookKey: savedBooks.bookKey,
-        createdAt: savedBooks.createdAt,
-      });
+    const [savedBook] = await withBookIdentity(
+      res.locals.user!.id,
+      [parsed.data.bookKey],
+      async (tx, canonical) =>
+        tx
+          .insert(savedBooks)
+          .values({
+            userId: res.locals.user!.id,
+            bookKey: canonical(parsed.data.bookKey),
+          })
+          .onConflictDoNothing({
+            target: [savedBooks.userId, savedBooks.bookKey],
+          })
+          .returning({
+            id: savedBooks.id,
+            userId: savedBooks.userId,
+            bookKey: savedBooks.bookKey,
+            createdAt: savedBooks.createdAt,
+            readingStatus: savedBooks.readingStatus,
+          }),
+    );
 
     // no row returned means the book was already saved
     if (!savedBook) {
@@ -164,19 +189,36 @@ libraryRouter.post(
     // a repeated key in one request counts once
     const bookKeys = [...new Set(parsed.data.bookKeys)];
 
-    // one insert for the whole list; keys the user already saved are skipped
-    const inserted = await db
-      .insert(savedBooks)
-      .values(
-        bookKeys.map((bookKey) => ({ userId: res.locals.user!.id, bookKey })),
-      )
-      .onConflictDoNothing({ target: [savedBooks.userId, savedBooks.bookKey] })
-      .returning({ bookKey: savedBooks.bookKey });
-
-    const added = new Set(inserted.map((row) => row.bookKey));
-    res.json({
-      added: bookKeys.filter((key) => added.has(key)),
-      alreadySaved: bookKeys.filter((key) => !added.has(key)),
-    });
+    const result = await withBookIdentity(
+      res.locals.user!.id,
+      bookKeys,
+      async (tx, canonical) => {
+        const canonicalKeys = [...new Set(bookKeys.map(canonical))];
+        const inserted = await tx
+          .insert(savedBooks)
+          .values(
+            canonicalKeys.map((bookKey) => ({
+              userId: res.locals.user!.id,
+              bookKey,
+            })),
+          )
+          .onConflictDoNothing({
+            target: [savedBooks.userId, savedBooks.bookKey],
+          })
+          .returning({ bookKey: savedBooks.bookKey });
+        // Report original input keys so the import review can match each row.
+        // Aliases of one work add it once; subsequent aliases are already saved.
+        const remaining = new Set(inserted.map((row) => row.bookKey));
+        const added = bookKeys.filter((key) =>
+          remaining.delete(canonical(key)),
+        );
+        const addedKeys = new Set(added);
+        return {
+          added,
+          alreadySaved: bookKeys.filter((key) => !addedKeys.has(key)),
+        };
+      },
+    );
+    res.json(result);
   },
 );
