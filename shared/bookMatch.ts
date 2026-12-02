@@ -113,15 +113,27 @@ function surname(name: string): string {
   return tokens[tokens.length - 1] ?? "";
 }
 
-// a given name matches its initial or a variant spelling that extends it,
-// so "F." and "Herman" match "Frank" and "Hermann" but "Brian" doesn't match "Frank"
+function tokenMatches(a: string, b: string): boolean {
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+// Primary given names must match by prefix/initial (so "F." and "Herman" match
+// "Frank" and "Hermann", while "John A. Smith" doesn't match "Mary A. Smith").
+// Also allow an initial-first name like "F. Scott Fitzgerald" to match "Scott Fitzgerald".
 function givenNamesCompatible(row: string, candidate: string): boolean {
   const rowGiven = authorTokens(row).slice(0, -1);
   const candGiven = authorTokens(candidate).slice(0, -1);
-  if (rowGiven.length === 0 || candGiven.length === 0) return true;
-  return rowGiven.some((r) =>
-    candGiven.some((c) => r.startsWith(c) || c.startsWith(r)),
-  );
+  const [r0, r1] = rowGiven;
+  const [c0, c1] = candGiven;
+  if (!r0 || !c0) return true;
+  if (tokenMatches(r0, c0)) return true;
+  if (r0.length === 1 && r1 && c0.length > 1 && tokenMatches(r1, c0)) {
+    return true;
+  }
+  if (c0.length === 1 && c1 && r0.length > 1 && tokenMatches(r0, c1)) {
+    return true;
+  }
+  return false;
 }
 
 export function authorsMatch(

@@ -188,6 +188,10 @@ test("IMP-03-T-1 flags a match with another author", () => {
 test("avoids surname false positives, generational suffix collisions, and authorless collisions", () => {
   expect(authorsMatch("Frank Herbert", ["Brian Herbert"])).toBe(false);
   expect(authorsMatch("Emily Brontë", ["Charlotte Brontë"])).toBe(false);
+  expect(authorsMatch("John A. Smith", ["Mary A. Smith"])).toBe(false);
+  expect(authorsMatch("Brian F. Herbert", ["Frank Herbert"])).toBe(false);
+  expect(authorsMatch("F. Scott Fitzgerald", ["Scott Fitzgerald"])).toBe(true);
+  expect(authorsMatch("Scott Fitzgerald", ["F. Scott Fitzgerald"])).toBe(true);
   expect(authorsMatch("Martin Luther King Jr.", ["Robert Downey Jr."])).toBe(
     false,
   );
