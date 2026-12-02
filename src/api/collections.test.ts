@@ -210,6 +210,7 @@ describe("collectionsApi", () => {
     [404, "book or collection"],
     [409, "already in this collection"],
     [500, "Could not add this book"],
+    [502, "Could not add this book to the collection. Please try again."],
   ])("uses membership-specific errors for HTTP %s", async (status, message) => {
     vi.stubGlobal(
       "fetch",

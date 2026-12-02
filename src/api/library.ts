@@ -61,7 +61,10 @@ export async function importBooks(
   } catch (err) {
     throw userError(err, {
       fallback: IMPORT_ERROR,
-      byStatus: { 401: "Your session has expired. Please log in again." },
+      byStatus: {
+        401: "Your session has expired. Please log in again.",
+        502: "Could not import these books. Please try again.",
+      },
     });
   }
   const isKeys = (value: unknown): value is string[] =>
