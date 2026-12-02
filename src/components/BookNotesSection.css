@@ -194,10 +194,15 @@
 }
 
 .note-form :is(textarea, input):focus-visible,
-.book-note-card:focus-visible,
 #my-notes:focus-visible {
   outline: 3px solid var(--gold);
   outline-offset: 3px;
+}
+
+/* After deletion, keep focus in the notes section without outlining it.
+   Interactive controls retain their normal keyboard focus indicators. */
+.book-notes:focus {
+  outline: none;
 }
 
 .note-form [aria-invalid="true"] {

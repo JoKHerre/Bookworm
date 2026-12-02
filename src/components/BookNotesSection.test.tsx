@@ -433,7 +433,7 @@ it("COL-08-T-3 creates and edits saved cards without reloading", async () => {
     null,
     expect.any(AbortSignal),
   );
-  expect(screen.getByRole("listitem")).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Edit note 42" })).toHaveFocus();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   const updated = {
     ...saved,
@@ -459,6 +459,7 @@ it("COL-08-T-3 creates and edits saved cards without reloading", async () => {
   );
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
   expect(screen.getByText("Revised")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Edit note 42" })).toHaveFocus();
   expect(screen.getByRole("listitem").querySelector("time")).toHaveAttribute(
     "datetime",
     updated.updatedAt,
@@ -524,12 +525,16 @@ it("COL-08-T-3 confirms deletion and preserves notes on failures", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Delete note" }));
   expect(await screen.findByText("Note deleted.")).toBeInTheDocument();
   expect(screen.getByRole("listitem")).toHaveTextContent("Thought 2");
-  expect(screen.getByRole("listitem")).toHaveFocus();
+  expect(screen.getByRole("region", { name: "My Notes" })).toHaveFocus();
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
   await userEvent.click(screen.getByRole("button", { name: "Delete note 2" }));
   await userEvent.click(screen.getByRole("button", { name: "Delete note" }));
   expect(
     await screen.findByText("No notes yet for this book."),
   ).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "My Notes" })).toHaveFocus();
+  await userEvent.tab();
   expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
 });
 
