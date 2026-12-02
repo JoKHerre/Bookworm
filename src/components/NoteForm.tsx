@@ -1,6 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { createNoteBody } from "../../shared/notes";
-import type { BookNoteResponse } from "../../shared/notes";
+import {
+  createNoteBody,
+  countNoteCharacters,
+  NOTE_CONTENT_MAX_LENGTH,
+  NOTE_REFERENCE_MAX_LENGTH,
+  type BookNoteResponse,
+} from "../../shared/notes";
 
 interface Props {
   bookKey: string;
@@ -9,6 +14,25 @@ interface Props {
   error: string;
   onSave: (content: string, reference: string | null) => void;
   onCancel: () => void;
+}
+
+function NoteCharacterCounter({
+  id,
+  length,
+  limit,
+}: {
+  id: string;
+  length: number;
+  limit: number;
+}) {
+  return (
+    <p
+      id={id}
+      className={`note-counter${length > limit ? " note-counter--over" : ""}`}
+    >
+      {length.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}
+    </p>
+  );
 }
 
 export default function NoteForm({
@@ -27,32 +51,30 @@ export default function NoteForm({
   useEffect(() => {
     textarea.current?.focus();
   }, []);
-  const contentLength = [...content].length;
-  const referenceLength = [...reference].length;
-  const normalizedReference = reference.trim() === "" ? null : reference;
+  const contentLength = countNoteCharacters(content);
+  const referenceLength = countNoteCharacters(reference);
+  // Only normalize an empty optional value within the limit; otherwise keep
+  // the draft intact so the schema can report its length error.
+  const normalizedReference =
+    reference.trim() === "" && referenceLength <= NOTE_REFERENCE_MAX_LENGTH
+      ? null
+      : reference;
   const parsed = createNoteBody.safeParse({
     bookKey,
     content,
     reference: normalizedReference,
   });
-  const contentError = content.includes("\0")
-    ? "Remove unsupported null characters."
-    : contentLength > 10000
-      ? "Your note exceeds the character limit."
-      : !/[^ \t\n\r\f\v]/.test(content)
-        ? "Enter a note."
-        : "";
-  const referenceError = reference.includes("\0")
-    ? "Remove unsupported null characters."
-    : referenceLength > 100
-      ? "Your reference exceeds the character limit."
-      : "";
+  const issues = parsed.success ? [] : parsed.error.issues;
+  const contentError =
+    issues.find((issue) => issue.path[0] === "content")?.message ?? "";
+  const referenceError =
+    issues.find((issue) => issue.path[0] === "reference")?.message ?? "";
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setSubmitted(true);
-    if (contentError || referenceError || !parsed.success) {
+    if (!parsed.success) {
       if (contentError) textarea.current?.focus();
       return;
     }
@@ -78,12 +100,11 @@ export default function NoteForm({
         aria-invalid={submitted && Boolean(contentError)}
         aria-describedby={`${id}-content-count${submitted && contentError ? ` ${id}-content-error` : ""}`}
       />
-      <p
+      <NoteCharacterCounter
         id={`${id}-content-count`}
-        className={`note-counter${contentLength > 10000 ? " note-counter--over" : ""}`}
-      >
-        {contentLength.toLocaleString("en-US")} / 10,000
-      </p>
+        length={contentLength}
+        limit={NOTE_CONTENT_MAX_LENGTH}
+      />
       {submitted && contentError && (
         <p id={`${id}-content-error`} className="note-field-error">
           {contentError}
@@ -98,12 +119,11 @@ export default function NoteForm({
         aria-invalid={submitted && Boolean(referenceError)}
         aria-describedby={`${id}-reference-count${submitted && referenceError ? ` ${id}-reference-error` : ""}`}
       />
-      <p
+      <NoteCharacterCounter
         id={`${id}-reference-count`}
-        className={`note-counter${referenceLength > 100 ? " note-counter--over" : ""}`}
-      >
-        {referenceLength.toLocaleString("en-US")} / 100
-      </p>
+        length={referenceLength}
+        limit={NOTE_REFERENCE_MAX_LENGTH}
+      />
       {submitted && referenceError && (
         <p id={`${id}-reference-error`} className="note-field-error">
           {referenceError}
