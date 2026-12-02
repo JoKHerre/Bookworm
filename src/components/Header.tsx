@@ -44,6 +44,7 @@ function Header() {
 
       <nav className="main-nav" aria-label="Main navigation">
         <select
+          className="nav-branch-select"
           value={branch}
           onChange={(e) => setBranch(e.target.value)}
           aria-label="Home branch"

@@ -1,10 +1,43 @@
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../test/renderWithProviders";
 import Header from "./Header";
 
 describe("Header", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("remembers the home branch in this browser", async () => {
+    const first = renderWithProviders(<Header />);
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Home branch" }),
+      "Capitola",
+    );
+    first.unmount();
+
+    renderWithProviders(<Header />);
+    expect(screen.getByRole("combobox", { name: "Home branch" })).toHaveValue(
+      "Capitola",
+    );
+  });
+
+  it("keeps working when the browser blocks storage", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    renderWithProviders(<Header />);
+    const select = screen.getByRole("combobox", { name: "Home branch" });
+
+    await userEvent.selectOptions(select, "Felton");
+    expect(select).toHaveValue("Felton");
+  });
+
   it("TST-01-T-1 header when signed out", () => {
     renderWithProviders(<Header />);
     expect(screen.getByRole("link", { name: "Log in" })).toBeInTheDocument();

@@ -81,6 +81,24 @@
   cursor: wait;
 }
 
+/* home branch picker, sized to sit with the nav links */
+.main-nav .nav-branch-select {
+  max-width: 11rem;
+  padding: 4px 8px;
+  border: 1px solid var(--cream-muted);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cream);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.main-nav .nav-branch-select option {
+  color: var(--olive);
+  background: var(--cream);
+}
+
 .site-header-error {
   flex-basis: 100%;
   margin: 0;
@@ -91,7 +109,8 @@
 
 /* adds visible outline to components, when user tabs to different links using keyboard */
 .site-header a:focus-visible,
-.site-header button:focus-visible {
+.site-header button:focus-visible,
+.site-header select:focus-visible {
   outline: 3px solid var(--gold-light);
   outline-offset: 4px;
 }
@@ -125,6 +144,10 @@
   .main-nav a,
   .main-nav .nav-auth-button {
     font-size: 0.85rem;
+  }
+
+  .main-nav .nav-branch-select {
+    max-width: 8rem;
   }
 }
 
