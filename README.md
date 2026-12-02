@@ -4,6 +4,8 @@ Bookworm is a web app for discovering books and organizing a personal library. U
 
 A React + Vite frontend with an Express backend and a PostgreSQL database.
 
+Deployed on Vercel: https://bookworm-cyan-omega.vercel.app/
+
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) 24 or newer (the backend runs TypeScript directly via Node's type stripping)
