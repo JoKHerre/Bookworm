@@ -120,6 +120,22 @@ pnpm --dir server db:push
 
 `db:push` diffs `schema.ts` against your database and applies the changes directly, with no migration files. It asks for confirmation before anything that would delete data.
 
+## Redirected book identities
+
+Bookworm reconciles merged Open Library records so saved books, collections,
+ratings, and notes use the surviving work ID. To reconcile historical records
+for all users, run from the repository root:
+
+```bash
+pnpm --dir server db:reconcile-books
+```
+
+The command updates the database specified by `DATABASE_URL` (or `server/.env`)
+and is safe to rerun. It is not run automatically.
+
+See [Book identity reconciliation](docs/book-identity-reconciliation.md) for
+preservation rules, implementation details, and failure handling.
+
 ## Scripts
 
 From the repo root:
