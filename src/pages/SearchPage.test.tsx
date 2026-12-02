@@ -736,7 +736,16 @@ describe("SearchPage", () => {
       const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
         Promise.resolve(
           init?.method === "POST"
-            ? jsonResponse({ id: 9, userId: 1, bookKey: "/works/OL1W" }, 201)
+            ? jsonResponse(
+                {
+                  id: 9,
+                  userId: 1,
+                  bookKey: "/works/OL1W",
+                  readingStatus: "to_be_read",
+                  createdAt: "2026-01-01",
+                },
+                201,
+              )
             : jsonResponse({ books }),
         ),
       );
