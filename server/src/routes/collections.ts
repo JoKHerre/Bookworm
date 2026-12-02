@@ -12,6 +12,10 @@ import type { SavedBook } from "../../../shared/library.ts";
 import { requireAuth } from "../auth/middleware.ts";
 import { parsePositiveId } from "./params.ts";
 import { db } from "../db/index.ts";
+import {
+  withBookIdentity,
+  withUserBookLock,
+} from "../services/bookIdentity.ts";
 import { collectionBooks, collections, savedBooks } from "../db/schema.ts";
 
 // zod schemas
@@ -131,25 +135,34 @@ collectionsRouter.get(
     }
     const userId = res.locals.user!.id;
     const { bookKey } = parsed.data;
-    // build list query
-    const query = db
-      .select({
-        ...collectionFields,
-        bookCount: count(collectionBooks.savedBookId),
-        ...(bookKey === undefined
-          ? {}
-          : {
-              containsBook: sql<boolean>`coalesce(bool_or(${savedBooks.bookKey} = ${bookKey}), false)`,
-            }),
-      })
-      .from(collections)
-      .leftJoin(collectionBooks, collectionMembership) // to keep empty collections in the result set
-      .$dynamic();
-    if (bookKey !== undefined) query.leftJoin(savedBooks, membershipSavedBook);
-    const summaries = await query
-      .where(eq(collections.userId, userId))
-      .groupBy(collections.id)
-      .orderBy(collections.id);
+    const summaries = await withBookIdentity(
+      userId,
+      bookKey ? [bookKey] : [],
+      async (tx, canonical) => {
+        const resolvedKey =
+          bookKey === undefined ? undefined : canonical(bookKey);
+        // build list query
+        const query = tx
+          .select({
+            ...collectionFields,
+            bookCount: count(collectionBooks.savedBookId),
+            ...(bookKey === undefined
+              ? {}
+              : {
+                  containsBook: sql<boolean>`coalesce(bool_or(${savedBooks.bookKey} = ${resolvedKey}), false)`,
+                }),
+          })
+          .from(collections)
+          .leftJoin(collectionBooks, collectionMembership) // to keep empty collections in the result set
+          .$dynamic();
+        if (bookKey !== undefined)
+          query.leftJoin(savedBooks, membershipSavedBook);
+        return query
+          .where(eq(collections.userId, userId))
+          .groupBy(collections.id)
+          .orderBy(collections.id);
+      },
+    );
     res.json({ collections: summaries });
   },
 );
@@ -182,17 +195,29 @@ collectionsRouter.post(
 collectionsRouter.get(
   "/:collectionId",
   async (req, res: Response<CollectionDetailResponse<Date> | ApiError>) => {
+    const userId = res.locals.user!.id;
+    const collectionId = Number(req.params.collectionId);
+    const [owned] = await db
+      .select({ id: collections.id })
+      .from(collections)
+      .where(ownedCollection(collectionId, userId));
+    if (!owned) {
+      res.status(404).json({ error: COLLECTION_NOT_FOUND });
+      return;
+    }
     // a left join keeps an empty collection distinguishable from a missing one.
     // start with requested collection, then left join to collectionBooks and savedBooks to get its books.
-    const rows = await db
-      .select({ collection: collectionFields, book: savedBookFields })
-      .from(collections)
-      .leftJoin(collectionBooks, collectionMembership)
-      .leftJoin(savedBooks, membershipSavedBook)
-      .where(
-        ownedCollection(Number(req.params.collectionId), res.locals.user!.id),
-      )
-      .orderBy(savedBooks.id);
+    const rows = await withBookIdentity(userId, [], async (tx) =>
+      tx
+        .select({ collection: collectionFields, book: savedBookFields })
+        .from(collections)
+        .leftJoin(collectionBooks, collectionMembership)
+        .leftJoin(savedBooks, membershipSavedBook)
+        .where(
+          ownedCollection(Number(req.params.collectionId), res.locals.user!.id),
+        )
+        .orderBy(savedBooks.id),
+    );
     // turn the rows into a collection summary and a list of books
     const first = rows[0];
     if (!first) {
@@ -280,50 +305,65 @@ collectionsRouter.post(
     }
     const collectionId = Number(req.params.collectionId);
     const userId = res.locals.user!.id;
+    const [owned] = await db
+      .select({ id: collections.id })
+      .from(collections)
+      .where(ownedCollection(collectionId, userId));
+    if (!owned) {
+      res.status(404).json({ error: ADD_TARGET_NOT_FOUND });
+      return;
+    }
     try {
       // save book to an existing collection in a transaction
-      const result = await db.transaction(async (tx) => {
-        const [collection] = await tx
-          .select({ id: collections.id })
-          .from(collections)
-          .where(ownedCollection(collectionId, userId));
-        if (!collection) return null;
+      const result = await withBookIdentity(
+        userId,
+        [parsed.data.bookKey],
+        async (tx, canonical) => {
+          const [collection] = await tx
+            .select({ id: collections.id })
+            .from(collections)
+            .where(ownedCollection(collectionId, userId));
+          if (!collection) return null;
 
-        const savedBookOwnerAndKey = and(
-          eq(savedBooks.userId, userId),
-          eq(savedBooks.bookKey, parsed.data.bookKey),
-        );
-        let [book] = await tx
-          .select(savedBookFields)
-          .from(savedBooks)
-          .where(savedBookOwnerAndKey);
-        if (!book) {
-          [book] = await tx
-            .insert(savedBooks)
-            .values({ userId, bookKey: parsed.data.bookKey })
-            .onConflictDoNothing({
-              target: [savedBooks.userId, savedBooks.bookKey],
-            })
-            .returning(savedBookFields);
-          // Another request may have saved this work while our insert waited.
-          // Read its committed row without resetting its status or creation date.
+          const savedBookOwnerAndKey = and(
+            eq(savedBooks.userId, userId),
+            eq(savedBooks.bookKey, canonical(parsed.data.bookKey)),
+          );
+          let [book] = await tx
+            .select(savedBookFields)
+            .from(savedBooks)
+            .where(savedBookOwnerAndKey);
           if (!book) {
             [book] = await tx
-              .select(savedBookFields)
-              .from(savedBooks)
-              .where(savedBookOwnerAndKey);
+              .insert(savedBooks)
+              .values({ userId, bookKey: canonical(parsed.data.bookKey) })
+              .onConflictDoNothing({
+                target: [savedBooks.userId, savedBooks.bookKey],
+              })
+              .returning(savedBookFields);
+            // Another request may have saved this work while our insert waited.
+            // Read its committed row without resetting its status or creation date.
+            if (!book) {
+              [book] = await tx
+                .select(savedBookFields)
+                .from(savedBooks)
+                .where(savedBookOwnerAndKey);
+            }
           }
-        }
-        if (!book) return null;
-        const [membership] = await tx
-          .insert(collectionBooks)
-          .values({ collectionId, savedBookId: book.id, userId })
-          .onConflictDoNothing({
-            target: [collectionBooks.collectionId, collectionBooks.savedBookId],
-          })
-          .returning({ savedBookId: collectionBooks.savedBookId });
-        return { book, membership };
-      });
+          if (!book) return null;
+          const [membership] = await tx
+            .insert(collectionBooks)
+            .values({ collectionId, savedBookId: book.id, userId })
+            .onConflictDoNothing({
+              target: [
+                collectionBooks.collectionId,
+                collectionBooks.savedBookId,
+              ],
+            })
+            .returning({ savedBookId: collectionBooks.savedBookId });
+          return { book, membership };
+        },
+      );
       // interpret result
       if (!result) {
         res.status(404).json({ error: ADD_TARGET_NOT_FOUND });
@@ -358,16 +398,18 @@ collectionsRouter.post(
 collectionsRouter.delete(
   "/:collectionId/books/:savedBookId",
   async (req, res: Response<ApiError>) => {
-    const [deleted] = await db
-      .delete(collectionBooks)
-      .where(
-        and(
-          eq(collectionBooks.collectionId, Number(req.params.collectionId)),
-          eq(collectionBooks.savedBookId, Number(req.params.savedBookId)),
-          eq(collectionBooks.userId, res.locals.user!.id),
-        ),
-      )
-      .returning({ savedBookId: collectionBooks.savedBookId });
+    const [deleted] = await withUserBookLock(res.locals.user!.id, async (tx) =>
+      tx
+        .delete(collectionBooks)
+        .where(
+          and(
+            eq(collectionBooks.collectionId, Number(req.params.collectionId)),
+            eq(collectionBooks.savedBookId, Number(req.params.savedBookId)),
+            eq(collectionBooks.userId, res.locals.user!.id),
+          ),
+        )
+        .returning({ savedBookId: collectionBooks.savedBookId }),
+    );
     if (!deleted) {
       res.status(404).json({ error: "Collection membership not found" });
       return;

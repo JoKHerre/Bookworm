@@ -72,6 +72,17 @@ describe("api/library", () => {
   });
 
   it("IMP-01-T-5 importBooks maps failures", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse({ error: "Internal server error" }, 502),
+        ),
+    );
+    await expect(importBooks(["/works/OL1W"])).rejects.toThrow(
+      "Could not import these books. Please try again.",
+    );
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 401)));
     await expect(importBooks(["/works/OL1W"])).rejects.toThrow(
       "Your session has expired. Please log in again.",

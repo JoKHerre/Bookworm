@@ -21,11 +21,8 @@ export interface LibraryResponse<D = string> {
 }
 
 // POST /api/library
-export interface SaveBookResponse<D = string> {
-  id: number;
+export interface SaveBookResponse<D = string> extends SavedBook<D> {
   userId: number;
-  bookKey: string;
-  createdAt: D;
 }
 
 // PATCH /api/library/:id/reading-status

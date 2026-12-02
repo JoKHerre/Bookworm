@@ -8,6 +8,7 @@ import {
   createTestBookKey,
   eq,
   startTestServer,
+  stubUnmergedWorks,
 } from "./test-utils.ts";
 
 // confirm that test db url is set
@@ -27,16 +28,19 @@ const [
 
 const userIds: number[] = [];
 let closeServer: () => Promise<void>;
+let restoreFetch: () => void;
 let baseUrl: string;
 const collectionsPath = "/api/collections";
 
 // mount the real app so route order and middleware are exercised by every endpoint test
 before(async () => {
+  restoreFetch = stubUnmergedWorks();
   ({ baseUrl, close: closeServer } = await startTestServer(createApp()));
 });
 
 // runs once after all tests
 after(async () => {
+  restoreFetch();
   try {
     await closeServer();
   } finally {
