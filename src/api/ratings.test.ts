@@ -76,4 +76,26 @@ describe("api/ratings", () => {
       "/api/ratings?bookKey=%2Fworks%2FOL1W",
     );
   });
+
+  it("getRatings rejects malformed payloads, maps network errors, and preserves aborts", async () => {
+    for (const bad of [
+      {},
+      { ratings: [{ bookKey: "bad", rating: 4 }] },
+      { ratings: [{ bookKey: "/works/OL1W", rating: 6 }] },
+    ]) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(bad)));
+      await expect(getRatings()).rejects.toThrow(
+        "Could not load your ratings.",
+      );
+    }
+
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    await expect(getRatings()).rejects.toThrow("Unable to connect.");
+
+    const controller = new AbortController();
+    const abort = new DOMException("Aborted", "AbortError");
+    controller.abort(abort);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort));
+    await expect(getRatings(controller.signal)).rejects.toBe(abort);
+  });
 });

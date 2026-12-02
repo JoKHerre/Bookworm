@@ -112,3 +112,40 @@ test("REF-01-T-2 a caller without a signal keeps the shared load alive", async (
   pending.resolve("done");
   assert.equal(await withoutSignal, "done");
 });
+
+test("delete and clear remove cached entries so the next caller reloads", async () => {
+  const cache = new PromiseCache<number>(60_000, 10);
+  let loads = 0;
+  const load = async () => ++loads;
+
+  assert.equal(await cache.get("a", load), 1);
+  assert.equal(await cache.get("b", load), 2);
+
+  cache.delete("a");
+  assert.equal(await cache.get("a", load), 3);
+  assert.equal(await cache.get("b", load), 2);
+
+  cache.clear();
+  assert.equal(await cache.get("a", load), 4);
+  assert.equal(await cache.get("b", load), 5);
+});
+
+test("a pre-aborted signal rejects without invoking the loader", async () => {
+  const cache = new PromiseCache<string>(60_000, 10);
+  let loads = 0;
+  const controller = new AbortController();
+  controller.abort();
+
+  await assert.rejects(
+    cache.get(
+      "k",
+      async () => {
+        loads += 1;
+        return "value";
+      },
+      controller.signal,
+    ),
+    { name: "AbortError" },
+  );
+  assert.equal(loads, 0);
+});

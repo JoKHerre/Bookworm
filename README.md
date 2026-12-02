@@ -142,22 +142,37 @@ preservation rules, implementation details, and failure handling.
 
 From the repo root:
 
-| Command           | Description                           |
-| ----------------- | ------------------------------------- |
-| `pnpm dev:all`    | Run the backend and frontend together |
-| `pnpm dev`        | Run only the Vite dev server          |
-| `pnpm dev:server` | Run only the Express server           |
-| `pnpm build`      | Build the frontend into `dist/`       |
-| `pnpm preview`    | Preview the production build          |
-| `pnpm lint`       | Run ESLint                            |
-| `pnpm typecheck`  | Type-check the frontend and backend   |
+| Command             | Description                                 |
+| ------------------- | ------------------------------------------- |
+| `pnpm dev:all`      | Run the backend and frontend together       |
+| `pnpm dev`          | Run only the Vite dev server                |
+| `pnpm dev:server`   | Run only the Express server                 |
+| `pnpm build`        | Build the frontend into `dist/`             |
+| `pnpm preview`      | Preview the production build                |
+| `pnpm lint`         | Run ESLint                                  |
+| `pnpm lint:fix`     | Run ESLint with auto-fix                    |
+| `pnpm format`       | Format files with Prettier                  |
+| `pnpm format:check` | Check formatting with Prettier              |
+| `pnpm typecheck`    | Type-check the frontend and backend         |
+| `pnpm test`         | Run frontend and shared unit tests (Vitest) |
 
 From `server/` (or `pnpm --dir server <script>` from the root):
 
-| Command          | Description                                |
-| ---------------- | ------------------------------------------ |
-| `pnpm dev`       | Run the API, restarting on file changes    |
-| `pnpm start`     | Run the API without watching               |
-| `pnpm typecheck` | Type-check the backend                     |
-| `pnpm db:push`   | Sync the database with `schema.ts`         |
-| `pnpm db:studio` | Open Drizzle Studio to browse the database |
+| Command          | Description                                       |
+| ---------------- | ------------------------------------------------- |
+| `pnpm dev`       | Run the API, restarting on file changes           |
+| `pnpm start`     | Run the API without watching                      |
+| `pnpm typecheck` | Type-check the backend                            |
+| `pnpm test`      | Run backend tests (`node --test`, needs Postgres) |
+| `pnpm db:push`   | Sync the database with `schema.ts`                |
+| `pnpm db:studio` | Open Drizzle Studio to browse the database        |
+
+### Running backend tests
+
+Backend tests refuse to run unless `DATABASE_URL` points to a dedicated `bookworm_test` database. Create it once, push the schema, and run the tests:
+
+```bash
+psql postgres://bookworm:bookworm@localhost:5432/postgres -c "CREATE DATABASE bookworm_test OWNER bookworm;"
+DATABASE_URL=postgres://bookworm:bookworm@localhost:5432/bookworm_test pnpm --dir server db:push
+DATABASE_URL=postgres://bookworm:bookworm@localhost:5432/bookworm_test pnpm --dir server test
+```

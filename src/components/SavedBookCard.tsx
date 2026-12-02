@@ -28,6 +28,7 @@ interface Props {
   readingStatusError?: string;
   removalError?: string;
   disabled?: boolean;
+  statusSelectRef?: (element: HTMLSelectElement | null) => void;
 }
 
 export default function SavedBookCard({
@@ -44,8 +45,10 @@ export default function SavedBookCard({
   readingStatusError,
   removalError,
   disabled = false,
+  statusSelectRef,
 }: Props) {
   const errorId = useId();
+  const removalErrorId = useId();
   const title =
     book.details === undefined
       ? "Loading…"
@@ -95,6 +98,7 @@ export default function SavedBookCard({
       </div>
       <div className="saved-book-card-status">
         <select
+          ref={statusSelectRef}
           aria-label={`Reading status for ${title}`}
           aria-busy={isUpdatingReadingStatus}
           aria-describedby={readingStatusError ? errorId : undefined}
@@ -126,6 +130,7 @@ export default function SavedBookCard({
         type="button"
         aria-label={`${isRemoving ? "Removing" : "Remove"} ${title} from ${destination}`}
         aria-busy={isRemoving}
+        aria-describedby={removalError ? removalErrorId : undefined}
         disabled={disabled || busy}
         onClick={onRemove}
       >
@@ -136,7 +141,7 @@ export default function SavedBookCard({
             : "Remove from collection"}
       </button>
       {removalError && (
-        <p className="saved-book-status-error" role="alert">
+        <p className="saved-book-status-error" id={removalErrorId} role="alert">
           {removalError}
         </p>
       )}

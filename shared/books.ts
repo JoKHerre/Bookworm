@@ -1,5 +1,5 @@
 import z from "zod";
-import { contentWarningId } from "./contentWarnings.ts";
+import { CONTENT_WARNINGS, contentWarningId } from "./contentWarnings.ts";
 
 export const openLibraryWorkKey = z
   .string({ error: "Invalid book key" })
@@ -48,10 +48,17 @@ export const bookSearchQuery = z.object({
   q: z
     .string({ error: "Please enter a book title or author" })
     .trim()
-    .min(1, "Please enter a book title or author"),
-  genre: z.array(z.enum(BOOK_GENRES)).default([]),
-  excludeGenre: z.array(z.enum(BOOK_GENRES)).default([]),
-  excludeWarning: z.array(contentWarningId).default([]),
+    .min(1, "Please enter a book title or author")
+    .max(300, "Search query is too long"),
+  genre: z.array(z.enum(BOOK_GENRES)).max(BOOK_GENRES.length).default([]),
+  excludeGenre: z
+    .array(z.enum(BOOK_GENRES))
+    .max(BOOK_GENRES.length)
+    .default([]),
+  excludeWarning: z
+    .array(contentWarningId)
+    .max(CONTENT_WARNINGS.length)
+    .default([]),
   language: z.enum(["", ...BOOK_LANGUAGES]).default(""),
   year: z.enum(["", ...PUBLICATION_YEAR_RANGES]).default(""),
   page: z.coerce
@@ -108,6 +115,7 @@ export const bookSuggestionsQuery = z.object({
     .string({ error: "Please enter a book title or author" })
     .trim()
     .min(3, "Please enter at least three characters")
+    .max(300, "Search query is too long")
     .refine((query) => {
       const words = query.toLowerCase().split(/\s+/);
       return words.length > 1 || !suggestionStopWords.has(words[0] ?? "");

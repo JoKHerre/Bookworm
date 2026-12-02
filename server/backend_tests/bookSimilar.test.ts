@@ -541,3 +541,36 @@ test(
     assert.equal(upstreamRequests.length, 1);
   },
 );
+
+test("follows a merged work redirect and excludes the canonical key", async () => {
+  const canonicalKey = "/works/OL900W";
+  stubOpenLibrary((url) => {
+    if (url.pathname === `${workKey}.json`) {
+      return json({
+        type: { key: "/type/redirect" },
+        location: canonicalKey,
+      });
+    }
+    if (url.pathname === `${canonicalKey}.json`) {
+      return json({ ...sourceWork, key: canonicalKey });
+    }
+    return json({
+      docs: [
+        { key: canonicalKey, title: "Source Book", subject: ["Fantasy"] },
+        {
+          key: "/works/OL901W",
+          title: "Hyperion",
+          subject: ["Fantasy"],
+        },
+      ],
+    });
+  });
+
+  const response = await get();
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as { books: { key: string }[] };
+  assert.deepEqual(
+    body.books.map((book) => book.key),
+    ["/works/OL901W"],
+  );
+});

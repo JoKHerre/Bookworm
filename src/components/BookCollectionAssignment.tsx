@@ -213,10 +213,7 @@ export default function BookCollectionAssignment({
                 aria-label="Add book to collection"
                 aria-busy={pending}
               >
-                <label
-                  className="book-collection-label"
-                  htmlFor={`${id}-collection`}
-                >
+                <label className="visually-hidden" htmlFor={`${id}-collection`}>
                   Collection
                 </label>
                 <select

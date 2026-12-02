@@ -177,9 +177,24 @@ function SearchPage() {
       }
     }
 
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      const dropdowns = filtersRef.current?.querySelectorAll("details") ?? [];
+      const active = document.activeElement;
+      for (const dropdown of dropdowns) {
+        if (!dropdown.open) continue;
+        const hadFocus = active instanceof Node && dropdown.contains(active);
+        dropdown.open = false;
+        if (hadFocus) dropdown.querySelector("summary")?.focus();
+      }
+    }
+
     document.addEventListener("pointerdown", handleClickOutside);
-    return () =>
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
       document.removeEventListener("pointerdown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   const pagesToLoad = useEffectEvent(() => urlPages);
@@ -237,6 +252,8 @@ function SearchPage() {
   useEffect(() => () => moreRequest.current?.abort(), []);
 
   async function loadMore() {
+    if (loadingMore) return;
+    moreRequest.current?.abort();
     const controller = new AbortController();
     moreRequest.current = controller;
     const next = page + 1;
@@ -306,6 +323,11 @@ function SearchPage() {
   function handleSuggestionKeyDown(
     event: React.KeyboardEvent<HTMLInputElement>,
   ) {
+    if (event.key === "Escape" && showSuggestions) {
+      event.preventDefault();
+      closeSuggestions();
+      return;
+    }
     if (!showList) return;
 
     if (event.key === "ArrowDown") {
@@ -319,9 +341,6 @@ function SearchPage() {
     } else if (event.key === "Enter" && activeSuggestion) {
       event.preventDefault();
       viewBook(activeSuggestion);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      closeSuggestions();
     }
   }
 
@@ -343,7 +362,12 @@ function SearchPage() {
 
   function runSearch(q: string) {
     rememberSearch(q);
-    if (q === submittedQuery) {
+    if (!q) {
+      setSearchParams({});
+    } else if (q === submittedQuery) {
+      if (searchParams.has("page")) {
+        setSearchParams(paramsFor(q, filters), { replace: true });
+      }
       setSearchAttempt((attempt) => attempt + 1);
     } else {
       setSearchParams(paramsFor(q, filters));
@@ -371,7 +395,9 @@ function SearchPage() {
     return (
       <div className="result-save">
         {saved.has(book.key) ? (
-          <span className="result-save-done">✓ In your library</span>
+          <span className="result-save-done" role="status">
+            ✓ In your library
+          </span>
         ) : (
           <button
             type="button"
@@ -399,6 +425,7 @@ function SearchPage() {
 
   return (
     <main className="search-page">
+      <h1 className="visually-hidden">Discover books</h1>
       <section className="search-intro">
         <form className="book-search-form" onSubmit={handleSearch}>
           <div className="search-input-wrapper">
@@ -553,7 +580,7 @@ function SearchPage() {
                     }
                   >
                     {name !== "genre" && "Exclude "}
-                    {label} <span aria-hidden="true">x</span>
+                    {label} <span aria-hidden="true">×</span>
                   </button>
                 </li>
               )),
@@ -647,9 +674,14 @@ function SearchPage() {
         searched &&
         !totalIsExact &&
         visibleBooks.length === 0 && (
-          <p className="search-message" role="status">
-            No books to show from the pages checked.
-          </p>
+          <div className="search-message" role="status">
+            <p>No books to show from the pages checked.</p>
+            {hasActiveFilters && (
+              <button type="button" onClick={resetFilters}>
+                Search without filters
+              </button>
+            )}
+          </div>
         )}
 
       {!visibleLoading && !visibleError && visibleBooks.length > 0 && (
@@ -664,8 +696,7 @@ function SearchPage() {
               ) : (
                 <>
                   Showing {visibleBooks.length}{" "}
-                  {visibleBooks.length === 1 ? "result" : "results"} after
-                  warning filtering.
+                  {visibleBooks.length === 1 ? "result" : "results"}
                 </>
               )}
             </p>
@@ -730,19 +761,19 @@ function SearchPage() {
                       />
                     )}
 
-                    <div className="book-list-info" aria-hidden="true">
-                      <h2>{book.title}</h2>
+                    <span className="book-list-info" aria-hidden="true">
+                      <span className="book-list-title">{book.title}</span>
 
-                      <p className="book-list-author">
+                      <span className="book-list-author">
                         {book.author_name?.join(", ") || "Unknown author"}
-                      </p>
+                      </span>
 
                       {book.first_publish_year && (
-                        <p className="book-list-year">
+                        <span className="book-list-year">
                           {book.first_publish_year}
-                        </p>
+                        </span>
                       )}
-                    </div>
+                    </span>
                   </button>
                   {renderSaveAction(book)}
                 </div>

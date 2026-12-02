@@ -1,5 +1,5 @@
 .collection-details-shell {
-  min-height: calc(100svh - 76px);
+  flex: 1;
   background: var(--cream);
   color: var(--olive);
   text-align: left;
@@ -69,8 +69,24 @@
   margin: 12px 0;
 }
 
-.collection-details-page a {
-  color: var(--olive);
+.collection-empty-state a {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 10px 20px;
+  border: 1px solid var(--olive);
+  border-radius: 10px;
+  background: var(--olive);
+  color: var(--cream);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.collection-empty-state a:hover {
+  background: var(--olive-hover);
+}
+
+.collection-details-page > [role="alert"] {
+  color: var(--error);
 }
 
 .collection-details-page > [role="alert"],
@@ -81,13 +97,17 @@
 
 .collection-details-page > [role="alert"] button {
   margin-top: 12px;
-  padding: 8px 14px;
+  padding: 8px 16px;
   border: 1px solid var(--olive);
-  border-radius: 5px;
+  border-radius: 8px;
   background: var(--olive);
   color: var(--cream);
   font: inherit;
   cursor: pointer;
+}
+
+.collection-details-page > [role="alert"] button:hover {
+  background: var(--olive-hover);
 }
 
 .collection-details-page :is(a, button):focus-visible {

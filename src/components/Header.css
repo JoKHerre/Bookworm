@@ -28,14 +28,16 @@
 /* arrange navigation links */
 .main-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 20px;
+  gap: 12px 20px;
   margin-left: auto;
 }
 
 /* style of navigation links */
 .main-nav a {
-  color: rgba(245, 239, 227, 0.82);
+  padding-block: 6px;
+  color: var(--cream-muted);
   font-size: 0.95rem;
   font-weight: 500;
   text-decoration: none;
@@ -59,10 +61,10 @@
 
 /* log out button, styled to match the nav links */
 .main-nav .nav-auth-button {
-  padding: 0;
+  padding: 6px 0;
   border: none;
   background: none;
-  color: rgba(245, 239, 227, 0.82);
+  color: var(--cream-muted);
   font: inherit;
   font-size: 0.95rem;
   font-weight: 500;
@@ -71,13 +73,45 @@
   transition: color 0.2s ease;
 }
 
-.main-nav .nav-auth-button:hover {
+.main-nav .nav-auth-button:hover:not(:disabled) {
   color: var(--gold-light);
+}
+
+.main-nav .nav-auth-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+/* home branch picker, sized to sit with the nav links */
+.main-nav .nav-branch-select {
+  max-width: 11rem;
+  padding: 4px 8px;
+  border: 1px solid var(--cream-muted);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cream);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.main-nav .nav-branch-select option {
+  color: var(--olive);
+  background: var(--cream);
+}
+
+.site-header-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--gold-light);
+  font-size: 0.85rem;
+  text-align: right;
 }
 
 /* adds visible outline to components, when user tabs to different links using keyboard */
 .site-header a:focus-visible,
-.site-header button:focus-visible {
+.site-header button:focus-visible,
+.site-header select:focus-visible {
   outline: 3px solid var(--gold-light);
   outline-offset: 4px;
 }
@@ -94,10 +128,9 @@
 }
 
 @media (max-width: 500px) {
-  /* 12px keeps the logo and nav on one row at 375px wide */
   .site-header {
     gap: 12px;
-    padding-block: 14px;
+    padding-block: 10px;
   }
 
   .site-logo {
@@ -105,11 +138,21 @@
   }
 
   .main-nav {
-    gap: 12px;
+    gap: 8px 12px;
   }
 
   .main-nav a,
   .main-nav .nav-auth-button {
     font-size: 0.85rem;
+  }
+
+  .main-nav .nav-branch-select {
+    max-width: 8rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .main-nav {
+    margin-left: 0;
   }
 }

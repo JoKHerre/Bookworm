@@ -16,6 +16,7 @@ import {
 } from "../../../shared/books.ts";
 
 import { requireAuth } from "../auth/middleware.ts";
+import { withDisconnectSignal } from "./disconnect.ts";
 import {
   matchImportRequest,
   type MatchImportResponse,
@@ -55,30 +56,22 @@ booksRouter.get(
       return;
     }
 
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once("close", onClose);
-    try {
-      const result = await getContentWarningsForWork(
-        parsed.data.key,
-        controller.signal,
-      );
-      if (!res.destroyed) res.json(result);
-    } catch (error) {
-      if (controller.signal.aborted || res.destroyed) return;
-      console.error("Book content warning lookup error:", error);
-      if (error instanceof OpenLibraryError && error.status === 404) {
-        res.status(404).json({ error: "Book not found" });
-        return;
+    await withDisconnectSignal(res, async (signal) => {
+      try {
+        const result = await getContentWarningsForWork(parsed.data.key, signal);
+        if (!res.destroyed) res.json(result);
+      } catch (error) {
+        if (signal.aborted || res.destroyed) return;
+        console.error("Book content warning lookup error:", error);
+        if (error instanceof OpenLibraryError && error.status === 404) {
+          res.status(404).json({ error: "Book not found" });
+          return;
+        }
+        res
+          .status(502)
+          .json({ error: "Unable to retrieve book content warnings" });
       }
-      res
-        .status(502)
-        .json({ error: "Unable to retrieve book content warnings" });
-    } finally {
-      res.off("close", onClose);
-    }
+    });
   },
 );
 
@@ -94,16 +87,22 @@ booksRouter.get(
       return;
     }
 
-    try {
-      const results = await searchOpenLibrarySuggestions(parsed.data.q);
-      res.json(results);
-    } catch (error) {
-      console.error("Book suggestions error:", error);
+    await withDisconnectSignal(res, async (signal) => {
+      try {
+        const results = await searchOpenLibrarySuggestions(
+          parsed.data.q,
+          signal,
+        );
+        if (!res.destroyed) res.json(results);
+      } catch (error) {
+        if (signal.aborted || res.destroyed) return;
+        console.error("Book suggestions error:", error);
 
-      res.status(502).json({
-        error: "Unable to retrieve book suggestions from Open Library",
-      });
-    }
+        res.status(502).json({
+          error: "Unable to retrieve book suggestions from Open Library",
+        });
+      }
+    });
   },
 );
 
@@ -127,43 +126,37 @@ booksRouter.get(
       });
       return;
     }
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once("close", onClose);
+    await withDisconnectSignal(res, async (signal) => {
+      try {
+        const results = await searchOpenLibrary(
+          parsed.data,
+          parsed.data.excludeGenre,
+          signal,
+        );
+        const books = await filterSearchWarnings(
+          results.books,
+          parsed.data.excludeWarning,
+          signal,
+        );
+        const page = parsed.data.page ?? 1;
+        if (!res.destroyed) {
+          res.json({
+            ...results,
+            books,
+            hasMore:
+              page < MAX_SEARCH_PAGE && page * SEARCH_PAGE_SIZE < results.total,
+            totalIsExact: parsed.data.excludeWarning.length === 0,
+          });
+        }
+      } catch (error) {
+        if (signal.aborted || res.destroyed) return;
+        console.error("Book search error:", error);
 
-    try {
-      const results = await searchOpenLibrary(
-        parsed.data,
-        parsed.data.excludeGenre,
-        controller.signal,
-      );
-      const books = await filterSearchWarnings(
-        results.books,
-        parsed.data.excludeWarning,
-        controller.signal,
-      );
-      const page = parsed.data.page ?? 1;
-      if (!res.destroyed) {
-        res.json({
-          ...results,
-          books,
-          hasMore:
-            page < MAX_SEARCH_PAGE && page * SEARCH_PAGE_SIZE < results.total,
-          totalIsExact: parsed.data.excludeWarning.length === 0,
+        res.status(502).json({
+          error: "Unable to retrieve books from Open Library",
         });
       }
-    } catch (error) {
-      if (controller.signal.aborted || res.destroyed) return;
-      console.error("Book search error:", error);
-
-      res.status(502).json({
-        error: "Unable to retrieve books from Open Library",
-      });
-    } finally {
-      res.off("close", onClose);
-    }
+    });
   },
 );
 
@@ -178,24 +171,31 @@ booksRouter.get(
       return;
     }
 
-    try {
-      const includeAuthors = parsed.data.includeAuthors !== "false";
-      const book = await getBookDetails(parsed.data.key, includeAuthors);
-      res.json(book);
-    } catch (error) {
-      console.error("Book details error:", error);
+    await withDisconnectSignal(res, async (signal) => {
+      try {
+        const includeAuthors = parsed.data.includeAuthors !== "false";
+        const book = await getBookDetails(
+          parsed.data.key,
+          includeAuthors,
+          signal,
+        );
+        if (!res.destroyed) res.json(book);
+      } catch (error) {
+        if (signal.aborted || res.destroyed) return;
+        console.error("Book details error:", error);
 
-      if (error instanceof OpenLibraryError && error.status === 404) {
-        res.status(404).json({
-          error: "Book not found",
+        if (error instanceof OpenLibraryError && error.status === 404) {
+          res.status(404).json({
+            error: "Book not found",
+          });
+          return;
+        }
+
+        res.status(502).json({
+          error: "Unable to retrieve book details",
         });
-        return;
       }
-
-      res.status(502).json({
-        error: "Unable to retrieve book details",
-      });
-    }
+    });
   },
 );
 
@@ -208,27 +208,21 @@ booksRouter.get(
       return;
     }
 
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once("close", onClose);
+    await withDisconnectSignal(res, async (signal) => {
+      try {
+        const result = await getSimilarBooks(parsed.data.key, signal);
+        if (!res.destroyed) res.json(result);
+      } catch (error) {
+        if (signal.aborted || res.destroyed) return;
+        console.error("Similar books lookup error:", error);
 
-    try {
-      const result = await getSimilarBooks(parsed.data.key, controller.signal);
-      if (!res.destroyed) res.json(result);
-    } catch (error) {
-      if (controller.signal.aborted || res.destroyed) return;
-      console.error("Similar books lookup error:", error);
-
-      if (error instanceof OpenLibraryError && error.status === 404) {
-        res.status(404).json({ error: "Book not found" });
-        return;
+        if (error instanceof OpenLibraryError && error.status === 404) {
+          res.status(404).json({ error: "Book not found" });
+          return;
+        }
+        res.status(502).json({ error: "Unable to retrieve similar books" });
       }
-      res.status(502).json({ error: "Unable to retrieve similar books" });
-    } finally {
-      res.off("close", onClose);
-    }
+    });
   },
 );
 
@@ -243,24 +237,15 @@ booksRouter.post(
       return;
     }
 
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once("close", onClose);
-
-    try {
-      const results = await matchImportRows(
-        parsed.data.rows,
-        controller.signal,
-      );
-      if (!res.destroyed) res.json({ results });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      throw error;
-    } finally {
-      res.off("close", onClose);
-    }
+    await withDisconnectSignal(res, async (signal) => {
+      try {
+        const results = await matchImportRows(parsed.data.rows, signal);
+        if (!res.destroyed) res.json({ results });
+      } catch (error) {
+        if (signal.aborted || res.destroyed) return;
+        throw error;
+      }
+    });
   },
 );
 
@@ -273,12 +258,20 @@ booksRouter.get("/isbns", async (req, res: Response<BookISBNs | ApiError>) => {
     return;
   }
 
-  try {
-    res.json(await getISBNsForWork(parsed.data));
-  } catch (error) {
-    console.error("Book ISBN lookup error:", error);
-    res.status(502).json({ error: "Unable to retrieve ISBNs" });
-  }
+  await withDisconnectSignal(res, async (signal) => {
+    try {
+      const result = await getISBNsForWork(parsed.data, signal);
+      if (!res.destroyed) res.json(result);
+    } catch (error) {
+      if (signal.aborted || res.destroyed) return;
+      console.error("Book ISBN lookup error:", error);
+      if (error instanceof OpenLibraryError && error.status === 404) {
+        res.status(404).json({ error: "Book not found" });
+        return;
+      }
+      res.status(502).json({ error: "Unable to retrieve ISBNs" });
+    }
+  });
 });
 
 booksRouter.get(
@@ -288,38 +281,29 @@ booksRouter.get(
     if (!parsed.success) {
       res
         .status(400)
-        .json({ error: parsed.error.issues[0]?.message ?? "Invalid Request" });
+        .json({ error: parsed.error.issues[0]?.message ?? "Invalid book key" });
       return;
     }
 
-    const controller = new AbortController();
-    // A normal response also emits close; only an unfinished response means the
-    // caller disconnected and no longer needs upstream work to continue.
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once("close", onClose);
     const started = Date.now();
-
-    try {
-      const result = await checkBookAvailability(
-        parsed.data.key,
-        controller.signal,
-      );
-      if (!res.destroyed) res.json(result);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      console.error("Availability check failed:", {
-        workKey: parsed.data.key,
-        durationMs: Date.now() - started,
-        error,
-      });
-      if (!res.destroyed) {
+    await withDisconnectSignal(res, async (signal) => {
+      try {
+        const result = await checkBookAvailability(parsed.data.key, signal);
+        if (!res.destroyed) res.json(result);
+      } catch (error) {
+        if (signal.aborted || res.destroyed) return;
+        console.error("Availability check failed:", {
+          workKey: parsed.data.key,
+          durationMs: Date.now() - started,
+          error,
+        });
+        if (error instanceof OpenLibraryError && error.status === 404) {
+          res.status(404).json({ error: "Book not found" });
+          return;
+        }
         res.status(502).json({ error: "Could not check library availability" });
       }
-    } finally {
-      res.off("close", onClose);
-    }
+    });
   },
 );
 
@@ -334,34 +318,25 @@ booksRouter.get(
       return;
     }
 
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once("close", onClose);
     const started = Date.now();
-
-    try {
-      // 20 second limit for both requests
-      const results = await searchLibraryByTitle(
-        parsed.data.title,
-        parsed.data.format,
-        AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
-      );
-      if (!res.destroyed) res.json({ results });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      console.error("Library title search failed:", {
-        title: parsed.data.title,
-        format: parsed.data.format,
-        durationMs: Date.now() - started,
-        error,
-      });
-      if (!res.destroyed) {
+    await withDisconnectSignal(res, async (signal) => {
+      try {
+        const results = await searchLibraryByTitle(
+          parsed.data.title,
+          parsed.data.format,
+          signal,
+        );
+        if (!res.destroyed) res.json({ results });
+      } catch (error) {
+        if (signal.aborted || res.destroyed) return;
+        console.error("Library title search failed:", {
+          title: parsed.data.title,
+          format: parsed.data.format,
+          durationMs: Date.now() - started,
+          error,
+        });
         res.status(502).json({ error: "Could not search the library catalog" });
       }
-    } finally {
-      res.off("close", onClose);
-    }
+    });
   },
 );

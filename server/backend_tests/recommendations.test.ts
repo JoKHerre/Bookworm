@@ -16,6 +16,7 @@ const [
   { createApp },
   { clearOpenLibraryCache },
   { recommendationsResponse },
+  { MAX_CONCURRENT_GENRE_REQUESTS },
 ] = await Promise.all([
   import("../src/db/index.ts"),
   import("../src/db/schema.ts"),
@@ -23,6 +24,7 @@ const [
   import("../src/app.ts"),
   import("../src/services/openLibrary.ts"),
   import("../../shared/books.ts"),
+  import("../src/routes/recommendations.ts"),
 ]);
 
 type Genre = typeof userGenres.$inferInsert.genre;
@@ -101,6 +103,7 @@ before(async () => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  clearOpenLibraryCache();
 });
 
 after(async () => {
@@ -264,4 +267,81 @@ test("DIS-01-T-2 requires login", async () => {
   const response = await getRecommendations();
   assert.equal(response.status, 401);
   assert.equal(upstreamRequests.length, 0);
+});
+
+test("limits concurrent genre lookups when a user likes many genres", async () => {
+  const genres = [
+    "Fantasy",
+    "Mystery",
+    "Horror",
+    "Poetry",
+    "Romance",
+    "Thriller",
+  ] as const;
+  assert.ok(genres.length > MAX_CONCURRENT_GENRE_REQUESTS);
+  const { token } = await createSignedInUser([...genres]);
+  clearOpenLibraryCache();
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let started = 0;
+
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    const id = ++started;
+    // every worker that is allowed to start does so before this resolves
+    await new Promise((resolve) => setImmediate(resolve));
+    inFlight -= 1;
+    const subject =
+      /^subject:"(.*)"$/.exec(url.searchParams.get("q") ?? "")?.[1] ?? "";
+    return json({
+      docs: [{ key: `/works/OL${id}W`, title: `${subject} pick` }],
+    });
+  };
+
+  const titles = await recommendedTitles(token);
+  assert.equal(maxInFlight, MAX_CONCURRENT_GENRE_REQUESTS);
+  assert.equal(titles.length, genres.length);
+});
+
+test("aborts upstream genre fetches when the client disconnects", async () => {
+  const { token } = await createSignedInUser(["Fantasy"]);
+  clearOpenLibraryCache();
+
+  let releaseStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    releaseStarted = resolve;
+  });
+  let upstreamAborted!: () => void;
+  const aborted = new Promise<void>((resolve) => {
+    upstreamAborted = resolve;
+  });
+
+  globalThis.fetch = async (_input, init) => {
+    releaseStarted();
+    return new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener(
+        "abort",
+        () => {
+          upstreamAborted();
+          reject(
+            init.signal?.reason ?? new DOMException("Aborted", "AbortError"),
+          );
+        },
+        { once: true },
+      );
+    });
+  };
+
+  const client = new AbortController();
+  const request = originalFetch(`${baseUrl}/api/recommendations`, {
+    headers: { cookie: `session=${token}` },
+    signal: client.signal,
+  });
+
+  await started;
+  client.abort();
+  await assert.rejects(request, { name: "AbortError" });
+  await aborted;
 });

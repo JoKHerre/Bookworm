@@ -1,8 +1,20 @@
-import type {
-  BookRatingResponse,
-  BookRatingsResponse,
+import z from "zod";
+import { openLibraryWorkKey } from "../../shared/books";
+import {
+  MAX_RATING,
+  MIN_RATING,
+  type BookRatingResponse,
 } from "../../shared/ratings";
 import { apiRequest, userError } from "./client";
+
+const ratingsListResponse = z.object({
+  ratings: z.array(
+    z.object({
+      bookKey: openLibraryWorkKey,
+      rating: z.number().int().min(MIN_RATING).max(MAX_RATING),
+    }),
+  ),
+});
 
 // save (or update) the signed-in user's rating of a book
 export async function saveRating(
@@ -34,11 +46,16 @@ export async function getRatings(
 ): Promise<BookRatingResponse[]> {
   const query = bookKey ? `?${new URLSearchParams({ bookKey })}` : "";
   try {
-    const data = await apiRequest<BookRatingsResponse>(`/api/ratings${query}`, {
+    const data = await apiRequest<unknown>(`/api/ratings${query}`, {
       signal,
     });
-    return data.ratings;
+    const parsed = ratingsListResponse.safeParse(data);
+    if (!parsed.success) throw new Error("Could not load your ratings.");
+    return parsed.data.ratings;
   } catch (err) {
-    throw userError(err, { fallback: "Could not load your ratings." });
+    throw userError(err, {
+      fallback: "Could not load your ratings.",
+      byStatus: { 0: "Unable to connect." },
+    });
   }
 }

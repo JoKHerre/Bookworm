@@ -1,8 +1,12 @@
 :root {
   --cream: #f5efe3;
+  --cream-surface: #fffaf0;
+  --cream-hover: #eee5d5;
+  --cream-muted: rgba(245, 239, 227, 0.82);
   --olive: #4f5b2a;
   --gold: #b8892d;
   --gold-light: #e4cf9f;
+  --gold-focus-ring: rgba(184, 137, 45, 0.25);
   --tan: #d8c9a8;
   --olive-hover: #3f4921;
   --error: #a33;
@@ -14,25 +18,27 @@
   --olive-text-secondary: rgba(79, 91, 42, 0.72);
   --olive-text-muted: rgba(79, 91, 42, 0.62);
   --olive-text-soft: rgba(79, 91, 42, 0.68);
-  --olive-text-faint: rgba(79, 91, 42, 0.52);
   --olive-placeholder-mark: rgba(79, 91, 42, 0.08);
+  --olive-scrim-strong: rgba(30, 35, 15, 0.95);
+  --olive-scrim-mid: rgba(30, 35, 15, 0.6);
+  --olive-scrim-clear: rgba(30, 35, 15, 0);
   --cream-card: rgba(255, 250, 240, 0.72);
   --tan-cover: rgba(216, 201, 168, 0.22);
   --shadow-card-color: rgba(79, 91, 42, 0.04);
   --shadow-cover-color: rgba(79, 91, 42, 0.15);
   --shadow-toast-color: rgba(0, 0, 0, 0.45);
+  --shadow-auth: 0 12px 32px -12px rgba(79, 91, 42, 0.25);
 
   --text: var(--olive);
   --text-h: var(--olive);
   --bg: var(--cream);
-  --border: var(--tan);
-  --code-bg: var(--tan);
-  --accent: var(--gold);
   --accent-bg: rgba(184, 137, 45, 0.15);
   --accent-border: rgba(184, 137, 45, 0.5);
-  --social-bg: rgba(216, 201, 168, 0.5);
   --shadow:
     rgba(79, 91, 42, 0.2) 0 10px 15px -3px, rgba(79, 91, 42, 0.1) 0 4px 6px -2px;
+  --shadow-hover:
+    rgba(79, 91, 42, 0.28) 0 14px 20px -4px,
+    rgba(79, 91, 42, 0.14) 0 6px 8px -2px;
 
   --sans: system-ui, "Segoe UI", Roboto, sans-serif;
   --heading: system-ui, "Segoe UI", Roboto, sans-serif;
@@ -71,16 +77,65 @@
   }
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
 }
 
 #root {
-  text-align: center;
   min-height: 100svh;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.app-loading,
+.app-error {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: var(--page-top) var(--page-inline) var(--page-bottom);
+  color: var(--olive);
+  text-align: center;
+}
+
+.app-error h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.app-error button {
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--olive);
+  color: var(--cream);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.app-error button:hover {
+  background: var(--olive-hover);
+}
+
+.app-error button:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
 }
 
 h1,
@@ -110,21 +165,6 @@ h2 {
 }
 p {
   margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
 }
 
 /* Keep live announcements available to screen readers without repeating the button text visually. */

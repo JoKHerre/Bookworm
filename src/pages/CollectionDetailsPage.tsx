@@ -93,32 +93,34 @@ function CollectionDetailsContent({ collectionId }: { collectionId: number }) {
       setUnavailable(false);
       try {
         const data = await getCollection(collectionId, controller.signal);
-        const [withDetails, userRatings] = await Promise.all([
-          Promise.all(
-            data.books.map(async (book) => {
-              try {
-                return {
-                  ...book,
-                  details: await getBookDetails(
-                    book.bookKey,
-                    controller.signal,
-                  ),
-                };
-              } catch {
-                return { ...book, details: null };
-              }
-            }),
-          ),
-          getRatings(controller.signal).catch(() => []),
-        ]);
         if (controller.signal.aborted) return;
         setCollection(data.collection);
-        setBooks(withDetails);
-        setRatings(
-          new Map(userRatings.map((rating) => [rating.bookKey, rating.rating])),
-        );
+        setBooks(data.books.map((book) => ({ ...book, details: undefined })));
         setRemovalErrors({});
         setStatusErrors({});
+        setLoading(false);
+
+        for (const { id, bookKey } of data.books) {
+          void getBookDetails(bookKey, controller.signal)
+            .catch(() => null)
+            .then((details) => {
+              if (controller.signal.aborted) return;
+              setBooks((current) =>
+                current.map((item) =>
+                  item.id === id ? { ...item, details } : item,
+                ),
+              );
+            });
+        }
+
+        const userRatings = await getRatings(controller.signal).catch(() => []);
+        if (!controller.signal.aborted) {
+          setRatings(
+            new Map(
+              userRatings.map((rating) => [rating.bookKey, rating.rating]),
+            ),
+          );
+        }
       } catch (error) {
         if (controller.signal.aborted) return;
         setLoadError(
@@ -130,8 +132,7 @@ function CollectionDetailsContent({ collectionId }: { collectionId: number }) {
           setUnavailable(error.status === 400 || error.status === 404);
           if (error.status === 401) setSessionExpired(true);
         }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        setLoading(false);
       }
     }
     void loadCollection();
@@ -173,13 +174,16 @@ function CollectionDetailsContent({ collectionId }: { collectionId: number }) {
   async function handleRemoveFromCollection(book: SavedBookCardData) {
     if (!beginAction(book.id, "remove")) return;
     setRemovalErrors((current) => ({ ...current, [book.id]: "" }));
-    const title = book.details?.title ?? "Book details unavailable";
+    const title =
+      book.details === undefined
+        ? "this book"
+        : (book.details?.title ?? "Book details unavailable");
     try {
       await removeBookFromCollection(collectionId, book.id);
       if (!mounted.current) return;
       setBooks((current) => current.filter((item) => item.id !== book.id));
       setNotice(
-        `Removed “${title}” from “${collection?.name}”. It remains in My Library.`,
+        `Removed “${title}” from “${collection?.name ?? "Collection"}”. It remains in My Library.`,
       );
     } catch (error) {
       if (mounted.current && !handleMissingOrExpired(error))
@@ -250,7 +254,7 @@ function CollectionDetailsContent({ collectionId }: { collectionId: number }) {
 
   function viewBook(bookKey: string) {
     const state: BookDetailsLocationState = {
-      backLabel: `Back to ${collection?.name}`,
+      backLabel: `Back to ${collection?.name ?? "Collection"}`,
     };
     void navigate(bookDetailsPath(bookKey), { state });
   }

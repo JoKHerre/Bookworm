@@ -41,6 +41,7 @@ test("IMP-02-T-1 matches authors by name or surname", () => {
   expect(
     authorsMatch("Gabriel García Márquez", ["Gabriel Garcia Marquez"]),
   ).toBe(true);
+  expect(authorsMatch("Herman Hesse", ["Hermann Hesse"])).toBe(true);
   expect(authorsMatch("Frank Herbert", ["Isaac Asimov"])).toBe(false);
   expect(authorsMatch("Frank Herbert", [])).toBe(false);
 });
@@ -180,6 +181,30 @@ test("IMP-03-T-1 flags a match with another author", () => {
     matchNeedsCheck(
       { title: "Dune", author: "Jane Austen" },
       { key: "/works/OL1W", title: "Dune" },
+    ),
+  ).toBe(true);
+});
+
+test("avoids surname false positives, generational suffix collisions, and authorless collisions", () => {
+  expect(authorsMatch("Frank Herbert", ["Brian Herbert"])).toBe(false);
+  expect(authorsMatch("Emily Brontë", ["Charlotte Brontë"])).toBe(false);
+  expect(authorsMatch("John A. Smith", ["Mary A. Smith"])).toBe(false);
+  expect(authorsMatch("Brian F. Herbert", ["Frank Herbert"])).toBe(false);
+  expect(authorsMatch("F. Scott Fitzgerald", ["Scott Fitzgerald"])).toBe(true);
+  expect(authorsMatch("Scott Fitzgerald", ["F. Scott Fitzgerald"])).toBe(true);
+  expect(authorsMatch("Martin Luther King Jr.", ["Robert Downey Jr."])).toBe(
+    false,
+  );
+  expect(
+    matchTitle({ title: "Mystery Book", author: "" }, [
+      { key: "/works/OL1W", title: "Mystery Book" },
+      { key: "/works/OL2W", title: "Mystery Book" },
+    ]).status,
+  ).toBe("ambiguous");
+  expect(
+    matchNeedsCheck(
+      { title: "!!!", author: "" },
+      { key: "/works/OL1W", title: "!!!" },
     ),
   ).toBe(true);
 });

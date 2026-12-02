@@ -745,6 +745,83 @@ describe("BookDetailsPage", () => {
       expect(await screen.findByText("Please sign in.")).toBeInTheDocument();
       expect(screen.getByRole("radio", { name: "2 stars" })).toBeChecked();
     });
+
+    it("announces a failed rating as an alert and a saved one as a status", async () => {
+      vi.mocked(saveRating)
+        .mockRejectedValueOnce(new Error("Could not save your rating."))
+        .mockResolvedValueOnce({ bookKey: "/works/OL1W", rating: 4 });
+      await renderSignedIn();
+
+      await userEvent.click(screen.getByRole("radio", { name: "5 stars" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not save your rating.",
+      );
+
+      await userEvent.click(screen.getByRole("radio", { name: "4 stars" }));
+      expect(await screen.findByText("Rating saved.")).toHaveAttribute(
+        "role",
+        "status",
+      );
+    });
+
+    it("sends one rating at a time", async () => {
+      let finishSave!: () => void;
+      vi.mocked(saveRating).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishSave = () => resolve({ bookKey: "/works/OL1W", rating: 4 });
+          }),
+      );
+      await renderSignedIn();
+
+      await userEvent.click(screen.getByRole("radio", { name: "4 stars" }));
+      expect(screen.getByRole("radio", { name: "5 stars" })).toBeDisabled();
+      await userEvent.click(screen.getByRole("radio", { name: "5 stars" }));
+      expect(saveRating).toHaveBeenCalledOnce();
+
+      act(() => finishSave());
+      expect(await screen.findByText("Rating saved.")).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "4 stars" })).toBeChecked();
+    });
+  });
+
+  it("does not show one account's rating to the next account", async () => {
+    function AccountSwitch() {
+      const auth = useAuth();
+      const [user, setUser] = useState<typeof USER | null>(USER);
+      return (
+        <AuthContext value={{ ...auth, user }}>
+          <button
+            type="button"
+            onClick={() => setUser({ id: 2, email: "second@example.test" })}
+          >
+            Change account
+          </button>
+          <BookDetailsPage />
+        </AuthContext>
+      );
+    }
+    vi.mocked(getRatings)
+      .mockResolvedValueOnce([{ bookKey: "/works/OL1W", rating: 3 }])
+      .mockResolvedValueOnce([]);
+    renderWithProviders(
+      <Routes>
+        <Route path="/books/*" element={<AccountSwitch />} />
+      </Routes>,
+      { route: "/books/works/OL1W", user: USER },
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "3 stars" })).toBeChecked(),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change account" }),
+    );
+
+    await waitFor(() => expect(getRatings).toHaveBeenCalledTimes(2));
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio).not.toBeChecked();
+    }
   });
 
   describe("similar books", () => {

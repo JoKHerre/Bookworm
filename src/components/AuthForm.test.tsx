@@ -116,4 +116,52 @@ describe("AuthForm", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("clears stale errors when switching between login and signup", async () => {
+    const { auth } = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<AuthForm mode="login" />} />
+        <Route path="/signup" element={<AuthForm mode="register" />} />
+      </Routes>,
+      { route: "/login" },
+    );
+    vi.mocked(auth.login).mockRejectedValueOnce(
+      new Error("Incorrect email or password"),
+    );
+    await fillAndSubmit("Log in");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Incorrect email or password",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Need an account? Sign up" }),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a session-expired alert on login and hides it on signup or submit error", async () => {
+    const { auth } = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<AuthForm mode="login" />} />
+        <Route path="/signup" element={<AuthForm mode="register" />} />
+      </Routes>,
+      { route: { pathname: "/login", state: { sessionExpired: true } } },
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your session has expired. Please log in again.",
+    );
+
+    vi.mocked(auth.login).mockRejectedValueOnce(
+      new Error("Incorrect email or password"),
+    );
+    await fillAndSubmit("Log in");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Incorrect email or password",
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Need an account? Sign up" }),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

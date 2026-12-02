@@ -41,7 +41,7 @@
   cursor: inherit;
 }
 
-.star-rating-star:focus-within {
+.star-rating-star:has(:focus-visible) {
   outline: 3px solid var(--gold);
   outline-offset: 2px;
   border-radius: 4px;

@@ -39,7 +39,8 @@ ratingsRouter.get(
                 ? undefined
                 : eq(bookRatings.bookKey, canonical(bookKey)),
             ),
-          ),
+          )
+          .orderBy(bookRatings.id),
     );
 
     res.json({ ratings });

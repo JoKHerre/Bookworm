@@ -24,7 +24,7 @@ export function useLoginToFinish() {
         state: { ...(location.state as object | null), ...pending },
       };
       const state: AuthLocationState = { from };
-      void navigate("/login", { state, replace: true });
+      void navigate("/login", { state });
     },
     [location, navigate],
   );
@@ -60,96 +60,154 @@ export function usePendingAction<K extends keyof PendingActionState>(
   }, [user, pending, state, key, location, navigate, finish]);
 }
 
+interface SavedBooksState {
+  userId: number;
+  saved: Map<string, SavedBook>;
+  busyKeys: ReadonlySet<string>;
+  errors: Record<string, string>;
+}
+
+const EMPTY_MAP = new Map<string, SavedBook>();
+const EMPTY_SET: ReadonlySet<string> = new Set();
+const EMPTY_ERRORS: Record<string, string> = {};
+
+function emptyState(userId: number): SavedBooksState {
+  return {
+    userId,
+    saved: new Map(),
+    busyKeys: new Set(),
+    errors: {},
+  };
+}
+
 // The signed-in user's saved books by book key, with save and status updates.
 // Logged out, saving sends the user to log in and finishes the save after.
 export function useSavedBooks() {
   const { user } = useAuth();
   const loginToFinish = useLoginToFinish();
-  const [saved, setSaved] = useState<Map<string, SavedBook>>(() => new Map());
-  const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [errors, setErrors] = useState<Record<string, string>>({}); // keyed by book key
+  const userId = user?.id;
+  const activeUserRef = useRef(userId);
+  const [state, setState] = useState<SavedBooksState | null>(null);
 
+  useEffect(() => {
+    activeUserRef.current = userId;
+  }, [userId]);
+
+  const currentState = state && state.userId === userId ? state : null;
+  const saved = currentState?.saved ?? EMPTY_MAP;
+  const busyKeys = currentState?.busyKeys ?? EMPTY_SET;
+  const errors = currentState?.errors ?? EMPTY_ERRORS;
+
+  const updateForUser = useCallback(
+    (forUser: number, updater: (prev: SavedBooksState) => SavedBooksState) => {
+      if (activeUserRef.current !== forUser) return;
+      setState((prev) =>
+        updater(prev && prev.userId === forUser ? prev : emptyState(forUser)),
+      );
+    },
+    [],
+  );
+
+  // Local writes, numbered so a library load can tell which finished after it
+  // started. They belong to one user and start over when the user changes.
   const mutations = useRef({
+    userId,
     version: 0,
     books: new Map<string, { version: number; book: SavedBook }>(),
   });
-  const recordSavedBook = useCallback((book: SavedBook) => {
-    for (const [key, mutation] of mutations.current.books)
-      if (mutation.book.id === book.id) mutations.current.books.delete(key);
-    mutations.current.books.set(book.bookKey, {
-      version: ++mutations.current.version,
-      book,
-    });
-    setSaved((current) => {
-      const next = new Map(current);
-      for (const [key, existing] of next)
-        if (existing.id === book.id) next.delete(key);
-      return next.set(book.bookKey, book);
-    });
+  const mutationsFor = useCallback((forUser: number) => {
+    if (mutations.current.userId !== forUser) {
+      mutations.current = { userId: forUser, version: 0, books: new Map() };
+    }
+    return mutations.current;
   }, []);
 
-  const userId = user?.id;
+  const recordSavedBook = useCallback(
+    (forUser: number, book: SavedBook) => {
+      if (activeUserRef.current !== forUser) return;
+      const log = mutationsFor(forUser);
+      for (const [key, mutation] of log.books)
+        if (mutation.book.id === book.id) log.books.delete(key);
+      log.books.set(book.bookKey, { version: ++log.version, book });
+      updateForUser(forUser, (prev) => {
+        const next = new Map(prev.saved);
+        for (const [key, existing] of next)
+          if (existing.id === book.id) next.delete(key);
+        return { ...prev, saved: next.set(book.bookKey, book) };
+      });
+    },
+    [mutationsFor, updateForUser],
+  );
+
   // Replace reconciled server rows, but preserve local writes that finished
   // after this request began. A merge alone would retain retired alias rows.
-  const loadLibrary = useCallback(async (signal?: AbortSignal) => {
-    const startedAt = mutations.current.version;
-    const { books } = await getLibrary(signal);
-    if (signal?.aborted) return;
-    setSaved(() => {
-      const next = new Map<string, SavedBook>(
-        books.map((book) => [book.bookKey, book]),
-      );
-      for (const { version, book } of mutations.current.books.values()) {
-        if (version <= startedAt) continue;
-        const serverBook = books.find((row) => row.id === book.id);
-        const currentBook = serverBook
-          ? { ...book, bookKey: serverBook.bookKey }
-          : book;
-        next.set(currentBook.bookKey, currentBook);
-      }
-      return next;
-    });
-  }, []);
+  const loadLibrary = useCallback(
+    async (forUser: number, signal?: AbortSignal) => {
+      const startedAt = mutationsFor(forUser).version;
+      const { books } = await getLibrary(signal);
+      if (signal?.aborted || activeUserRef.current !== forUser) return;
+      updateForUser(forUser, (prev) => {
+        const next = new Map<string, SavedBook>(
+          books.map((book) => [book.bookKey, book]),
+        );
+        for (const { version, book } of mutationsFor(forUser).books.values()) {
+          if (version <= startedAt) continue;
+          const serverBook = books.find((row) => row.id === book.id);
+          const currentBook = serverBook
+            ? { ...book, bookKey: serverBook.bookKey }
+            : book;
+          next.set(currentBook.bookKey, currentBook);
+        }
+        return { ...prev, saved: next };
+      });
+    },
+    [mutationsFor, updateForUser],
+  );
 
   useEffect(() => {
     if (userId === undefined) return;
     const controller = new AbortController();
     // without the library, books just show as not saved yet
-    void loadLibrary(controller.signal).catch(() => {});
+    void loadLibrary(userId, controller.signal).catch(() => {});
     return () => controller.abort();
   }, [userId, loadLibrary]);
 
-  function setBusy(bookKey: string, busy: boolean) {
-    setBusyKeys((current) => {
-      const next = new Set(current);
-      if (busy) next.add(bookKey);
-      else next.delete(bookKey);
-      return next;
-    });
-  }
+  const setBusy = useCallback(
+    (forUser: number, bookKey: string, busy: boolean) => {
+      updateForUser(forUser, (prev) => {
+        const next = new Set(prev.busyKeys);
+        if (busy) next.add(bookKey);
+        else next.delete(bookKey);
+        return { ...prev, busyKeys: next };
+      });
+    },
+    [updateForUser],
+  );
 
-  function setError(bookKey: string, message: string) {
-    setErrors((current) => {
-      const next = { ...current };
-      if (message) next[bookKey] = message;
-      else delete next[bookKey];
-      return next;
-    });
-  }
+  const setError = useCallback(
+    (forUser: number, bookKey: string, message: string) => {
+      updateForUser(forUser, (prev) => {
+        const next = { ...prev.errors };
+        if (message) next[bookKey] = message;
+        else delete next[bookKey];
+        return { ...prev, errors: next };
+      });
+    },
+    [updateForUser],
+  );
 
   const save = useCallback(
     async (bookKey: string) => {
-      if (!user) {
+      if (userId === undefined) {
         loginToFinish({ pendingSave: bookKey });
         return;
       }
-      setBusy(bookKey, true);
-      setError(bookKey, "");
+      const forUser = userId;
+      setBusy(forUser, bookKey, true);
+      setError(forUser, bookKey, "");
       try {
         const book = await requestSave(bookKey);
-        recordSavedBook({
+        recordSavedBook(forUser, {
           id: book.id,
           bookKey: book.bookKey,
           readingStatus: book.readingStatus,
@@ -158,9 +216,10 @@ export function useSavedBooks() {
       } catch (err) {
         // already saved elsewhere: pick up that copy instead of an error
         if (err instanceof ApiRequestError && err.status === 409) {
-          await loadLibrary().catch(() => {});
+          await loadLibrary(forUser).catch(() => {});
         } else {
           setError(
+            forUser,
             bookKey,
             errorMessage(err, {
               fallback: "Could not save this book.",
@@ -173,10 +232,10 @@ export function useSavedBooks() {
           );
         }
       } finally {
-        setBusy(bookKey, false);
+        setBusy(forUser, bookKey, false);
       }
     },
-    [user, loginToFinish, loadLibrary, recordSavedBook],
+    [userId, loginToFinish, loadLibrary, setBusy, setError, recordSavedBook],
   );
 
   usePendingAction("pendingSave", save);
@@ -185,29 +244,33 @@ export function useSavedBooks() {
     bookKey: string,
     readingStatus: ReadingStatus,
   ) {
+    if (userId === undefined) return;
+    const forUser = userId;
     const book = saved.get(bookKey);
     if (!book) return;
-    setBusy(bookKey, true);
-    setError(bookKey, "");
-    recordSavedBook({ ...book, readingStatus });
+    setBusy(forUser, bookKey, true);
+    setError(forUser, bookKey, "");
+    recordSavedBook(forUser, { ...book, readingStatus });
     try {
       await requestReadingStatus(book.id, readingStatus);
     } catch (err) {
-      recordSavedBook(book);
+      recordSavedBook(forUser, book);
       setError(
+        forUser,
         bookKey,
         errorMessage(err, {
           fallback: "Could not update this book's reading status.",
         }),
       );
     } finally {
-      setBusy(bookKey, false);
+      setBusy(forUser, bookKey, false);
     }
   }
 
   function rememberSavedBook(book: SavedBook) {
-    recordSavedBook(book);
-    setError(book.bookKey, "");
+    if (userId === undefined) return;
+    recordSavedBook(userId, book);
+    setError(userId, book.bookKey, "");
   }
 
   return { saved, busyKeys, errors, save, setReadingStatus, rememberSavedBook };

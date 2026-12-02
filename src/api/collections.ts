@@ -42,8 +42,6 @@ const collectionDetailsResponse = z.object({
   books: z.array(savedBook),
 });
 
-export type CollectionDetails = CollectionDetailResponse;
-
 const operationErrors = {
   list: "Could not load your collections.",
   create: "Could not create this collection.",
@@ -161,7 +159,7 @@ export async function deleteCollection(id: number): Promise<void> {
 export async function getCollection(
   id: number,
   signal?: AbortSignal,
-): Promise<CollectionDetails> {
+): Promise<CollectionDetailResponse> {
   const response = await request(`/${id}`, { signal }, "read");
   return readResponse(
     response,

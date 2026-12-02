@@ -45,6 +45,7 @@ function view(
       value={{
         user,
         loading,
+        sessionExpired: false,
         login: vi.fn(),
         register: vi.fn(),
         logout: vi.fn(),
@@ -641,3 +642,25 @@ it.each(["book", "sign-out", "unmount"])(
     expect(screen.queryByText("Note deleted.")).not.toBeInTheDocument();
   },
 );
+
+it("focuses the reference field when only the reference is invalid on submit", async () => {
+  vi.mocked(getNotes).mockResolvedValue([]);
+  render(view());
+
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Add note" }),
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "Note" }), {
+    target: { value: "Valid note body" },
+  });
+  const reference = screen.getByRole("textbox", {
+    name: "Page or chapter (optional)",
+  });
+  fireEvent.change(reference, { target: { value: "a".repeat(101) } });
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+
+  expect(reference).toHaveFocus();
+  expect(
+    screen.getByText("Your reference exceeds the character limit."),
+  ).toBeInTheDocument();
+});

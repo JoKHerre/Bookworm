@@ -230,6 +230,20 @@ describe("SearchPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each(["Genres", "Exclude genres", "Exclude content warnings"])(
+    "closes the %s filter on Escape",
+    async (label) => {
+      renderSearch("/search?q=dune");
+      await screen.findByText("Showing 2 of 2 results");
+      const dropdown = screen.getByText(label).closest("details")!;
+
+      await userEvent.click(screen.getByText(label));
+      expect(dropdown).toHaveAttribute("open");
+      await userEvent.keyboard("{Escape}");
+      expect(dropdown).not.toHaveAttribute("open");
+    },
+  );
+
   it("REF-01-T-2 search page restores filters from the URL", async () => {
     renderSearch(
       "/search?q=dune&genre=Fantasy&genre=Unknown&language=French&year=1800",
@@ -406,9 +420,7 @@ describe("SearchPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     await screen.findByText("Emma");
-    expect(
-      screen.getByText("Showing 1 result after warning filtering."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 result")).toBeInTheDocument();
     expect(
       screen.getByText(
         "Some books have missing or unchecked warning information.",
@@ -580,6 +592,52 @@ describe("SearchPage", () => {
       ).toBeInTheDocument();
     });
 
+    it("loads one next page at a time", async () => {
+      let finishPage!: () => void;
+      vi.mocked(searchBooks)
+        .mockResolvedValueOnce({ books: [DUNE], total: 3, hasMore: true })
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishPage = () => resolve({ books: [EMMA], total: 3 });
+            }),
+        );
+      renderSearch("/search?q=dune");
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Show more" }),
+      );
+      const loading = screen.getByRole("button", { name: "Loading..." });
+      expect(loading).toBeDisabled();
+      await userEvent.click(loading);
+      expect(searchBooks).toHaveBeenCalledTimes(2);
+
+      act(() => finishPage());
+      expect(
+        await screen.findByText("Showing 2 of 3 results"),
+      ).toBeInTheDocument();
+    });
+
+    it("clears the URL, filters and results for an empty search", async () => {
+      renderSearchWithUrl("/search?q=dune&language=French&page=2");
+      await screen.findByText(/Showing \d of \d results/);
+
+      await userEvent.clear(searchBox());
+      await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+      expect(await screen.findByText("Search URL")).toBeInTheDocument();
+      expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+    });
+
+    it("drops extra pages when the same search runs again", async () => {
+      renderSearchWithUrl("/search?q=dune&page=2");
+      await screen.findByText(/Showing \d of \d results/);
+
+      await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+      expect(await screen.findByText("Search URL ?q=dune")).toBeInTheDocument();
+    });
+
     it("SRC-05-T-3 continues after an empty warning-filtered page", async () => {
       vi.mocked(searchBooks)
         .mockResolvedValueOnce({
@@ -600,9 +658,7 @@ describe("SearchPage", () => {
       await userEvent.click(screen.getByRole("button", { name: "Show more" }));
 
       expect(await screen.findByText("Dune")).toBeInTheDocument();
-      expect(
-        screen.getByText("Showing 1 result after warning filtering."),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Showing 1 result")).toBeInTheDocument();
       expect(
         screen.getByText(
           "Some books have missing or unchecked warning information.",
@@ -1114,6 +1170,44 @@ describe("SearchPage", () => {
       await typeAndWait("du");
       expect(getBookSuggestions).not.toHaveBeenCalled();
       expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("filter accessibility and warning empty states", () => {
+    it("restores focus to the filter summary when Escape closes an open dropdown", async () => {
+      vi.mocked(searchBooks).mockResolvedValue({ books: [DUNE], total: 1 });
+      renderSearch("/search?q=dune");
+      await screen.findByText("Dune");
+
+      const summary = screen.getByText("Genres");
+      await userEvent.click(summary);
+      const checkbox = screen.getByRole("checkbox", { name: "Fantasy" });
+      checkbox.focus();
+      expect(checkbox).toHaveFocus();
+
+      await userEvent.keyboard("{Escape}");
+      expect(summary.closest("details")).not.toHaveAttribute("open");
+      expect(summary).toHaveFocus();
+    });
+
+    it("offers Search without filters when warning exclusions hide every result", async () => {
+      vi.mocked(searchBooks)
+        .mockResolvedValueOnce({
+          books: [],
+          total: 20,
+          hasMore: true,
+          totalIsExact: false,
+        })
+        .mockResolvedValueOnce({ books: [DUNE], total: 1 });
+      renderSearch("/search?q=dune&excludeWarning=rape");
+
+      expect(
+        await screen.findByText("No books to show from the pages checked."),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Search without filters" }),
+      );
+      expect(await screen.findByText("Dune")).toBeInTheDocument();
     });
   });
 });

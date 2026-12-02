@@ -446,6 +446,64 @@ test(
   },
 );
 
+test("removes aborted queued waiters before dequeue and rejects queue overflow", async () => {
+  const firstGate = deferred();
+  const seenQueries: string[] = [];
+  stubUpstream((url) => {
+    const query = url.searchParams.get("s") ?? "";
+    seenQueries.push(query);
+    if (query === "First Book") {
+      return htmlBody(async () => {
+        await firstGate.promise;
+        return noResults;
+      });
+    }
+    return html(noResults);
+  });
+
+  const first = lookupContentWarnings({
+    title: "First Book",
+    authors: ["Author"],
+  });
+  await flush();
+
+  const abortedController = new AbortController();
+  const abortedQueued = lookupContentWarnings(
+    { title: "Aborted Book", authors: ["Author"] },
+    abortedController.signal,
+  );
+  const tail = lookupContentWarnings({
+    title: "Tail Book",
+    authors: ["Author"],
+  });
+
+  abortedController.abort();
+  await assert.rejects(abortedQueued, { name: "AbortError" });
+
+  // Fill the remaining 19 queue slots (tail holds 1 of 20), then verify the 21st queued item overflows cleanly.
+  const queued = Array.from({ length: 19 }, (_, index) =>
+    lookupContentWarnings({
+      title: `Queued ${index}`,
+      authors: ["Author"],
+    }),
+  );
+  const overflow = await lookupContentWarnings({
+    title: "Overflow Book",
+    authors: ["Author"],
+  });
+  assert.deepEqual(overflow, { status: "unavailable", sourceUrl: null });
+
+  firstGate.resolve();
+  assert.equal((await first).status, "not_found");
+  assert.equal((await tail).status, "not_found");
+  assert.ok(
+    (await Promise.all(queued)).every((res) => res.status === "not_found"),
+  );
+  assert.equal(seenQueries.includes("Aborted Book"), false);
+  assert.equal(seenQueries.includes("Overflow Book"), false);
+  assert.equal(seenQueries.includes("Tail Book"), true);
+});
+
 test("SRC-05-T-3 rejects invalid warning exclusions without upstream calls", async () => {
   stubUpstream(() => assert.fail("No upstream call expected"));
   for (const query of [

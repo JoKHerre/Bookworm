@@ -19,6 +19,11 @@
   padding: 8px 6px 20px;
 }
 
+.similar-books [role="alert"] {
+  color: var(--error);
+  margin-bottom: 12px;
+}
+
 .similar-books-retry {
   padding: 8px 14px;
   border: 1px solid var(--olive);

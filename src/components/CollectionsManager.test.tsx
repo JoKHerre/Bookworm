@@ -303,6 +303,35 @@ describe("CollectionsManager", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     },
   );
+  it("closes the editor on Escape and restores focus", async () => {
+    setup();
+    const rename = await screen.findByRole("button", {
+      name: "Rename Favorites",
+    });
+    await userEvent.click(rename);
+    expect(
+      screen.getByRole("textbox", { name: "Collection name" }),
+    ).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(rename).toHaveFocus();
+  });
+  it("keeps an open editor on screen while collections refresh", async () => {
+    const { fetchMock, refresh } = setupRefreshing();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Rename Favorites" }),
+    );
+    fetchMock.mockReturnValueOnce(deferredResponse().promise);
+    refresh({ removedBookKeys: [], refreshVersion: 1 });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    expect(
+      screen.getByRole("textbox", { name: "Collection name" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Loading collections…")).not.toBeInTheDocument();
+  });
   it("prefills rename, disables unchanged names, and allows case-only renames", async () => {
     const { fetchMock } = setup();
     const button = await screen.findByRole("button", {

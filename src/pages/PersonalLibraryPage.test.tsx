@@ -454,16 +454,20 @@ describe("PersonalLibraryPage", () => {
   });
 
   it("TST-01-T-1 library shows load error", async () => {
-    const fetchMock = stubApi(FIXTURES, { libraryStatus: 500 });
+    const initialFetch = stubApi(FIXTURES, { libraryStatus: 500 });
     renderWithProviders(<PersonalLibraryPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "We couldn’t load your books",
     );
+    expect(initialFetch).toHaveBeenCalledWith(
+      "/api/library",
+      expect.anything(),
+    );
 
-    stubApi(FIXTURES);
+    const retryFetch = stubApi(FIXTURES);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Dune")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith("/api/library", expect.anything());
+    expect(retryFetch).toHaveBeenCalledWith("/api/library", expect.anything());
   });
 
   it("TST-01-T-1 library empty state", async () => {
@@ -702,6 +706,68 @@ describe("PersonalLibraryPage", () => {
       "/import",
     );
   });
+
+  it("restores focus to the reading-status select after a book moves shelves", async () => {
+    stubApi(FIXTURES);
+    renderWithProviders(<PersonalLibraryPage />);
+    const select = await screen.findByRole("combobox", {
+      name: "Reading status for Dune",
+    });
+
+    select.focus();
+    await userEvent.selectOptions(select, "finished");
+
+    await waitFor(() => {
+      const movedSelect = screen.getByRole("combobox", {
+        name: "Reading status for Dune",
+      });
+      expect(movedSelect).toHaveValue("finished");
+      expect(movedSelect).toHaveFocus();
+    });
+  });
+
+  it("flushes a pending removal before navigating to another book's details", async () => {
+    let resolveDelete!: (res: Response) => void;
+    const fetchMock = stubApi(FIXTURES);
+    const baseImpl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        return new Promise<Response>((resolve) => {
+          resolveDelete = resolve;
+        });
+      }
+      return baseImpl(input, init);
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/personal-library" element={<PersonalLibraryPage />} />
+        <Route path="/books/*" element={<h1>Book details</h1>} />
+      </Routes>,
+      { route: "/personal-library" },
+    );
+
+    await screen.findByText("Dune");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Dune from my library" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "View details for Emma" }),
+    );
+
+    // Wait for DELETE to be issued, and navigation waits until DELETE settles
+    expect(fetchMock).toHaveBeenCalledWith("/api/library/1", {
+      method: "DELETE",
+    });
+    expect(
+      screen.queryByRole("heading", { name: "Book details" }),
+    ).not.toBeInTheDocument();
+
+    resolveDelete(new Response(null, { status: 204 }));
+    expect(
+      await screen.findByRole("heading", { name: "Book details" }),
+    ).toBeInTheDocument();
+  });
 });
 
 function NotesDestination() {
@@ -773,6 +839,7 @@ it("COL-08-T-3 refreshes library counts without stale ownership", async () => {
         {
           user: { id, email: `${id}@example.test` },
           loading: false,
+          sessionExpired: false,
           login: vi.fn(),
           register: vi.fn(),
           logout: vi.fn(),

@@ -53,21 +53,23 @@ authRouter.post("/register", async (req, res) => {
     return;
   }
 
-  await startSession(res, user!.id);
-  res.status(201).json(publicUser(user!));
+  if (res.locals.session) await invalidateSession(res.locals.session.id);
+
+  await startSession(res, user.id);
+  res.status(201).json(publicUser(user));
 });
 
 authRouter.post("/login", async (req, res) => {
   const parsed = credentials.safeParse(req.body);
-
-  const [user] = parsed.success
-    ? await db.select().from(users).where(eq(users.email, parsed.data.email))
-    : [];
-
   if (!parsed.success) {
     res.status(401).json({ error: "Incorrect email or password" });
     return;
   }
+
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, parsed.data.email));
 
   // Verify against a dummy hash when the email is unknown so both cases take the same time.
   const passwordOk = await verifyPassword(

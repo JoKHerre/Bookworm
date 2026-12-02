@@ -8,30 +8,57 @@
   text-align: left;
 }
 
-.auth-card {
+.auth-shell {
   width: 100%;
   max-width: 400px;
-  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.auth-brand {
+  color: var(--olive);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.75rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.auth-brand:hover {
+  color: var(--gold);
+}
+
+.auth-brand:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.auth-card {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 18px;
   padding: 40px 32px;
-  background: #fffaf0;
+  background: var(--cream-surface);
   border: 1px solid var(--tan);
   border-radius: 16px;
-  box-shadow: 0 12px 32px -12px rgba(79, 91, 42, 0.25);
+  box-shadow: var(--shadow-auth);
 }
 
-.auth-card h2 {
+.auth-card h1 {
   margin: 0 0 6px;
   font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--olive);
 }
 
 .auth-pending {
   margin: -12px 0 0;
   font-size: 15px;
-  opacity: 0.8;
+  color: var(--olive-text-secondary);
 }
 
 .auth-field {
@@ -44,6 +71,7 @@
 
 .auth-field input {
   font: inherit;
+  font-size: 16px;
   font-weight: 400;
   padding: 11px 14px;
   color: var(--olive);
@@ -56,14 +84,13 @@
 }
 
 .auth-field input::placeholder {
-  color: var(--olive);
-  opacity: 0.45;
+  color: var(--olive-text-muted);
 }
 
 .auth-field input:focus {
   outline: none;
   border-color: var(--gold);
-  box-shadow: 0 0 0 3px rgba(184, 137, 45, 0.25);
+  box-shadow: 0 0 0 3px var(--gold-focus-ring);
 }
 
 .auth-password {
@@ -78,7 +105,7 @@
 }
 
 .auth-password input[aria-invalid="true"] {
-  border-color: #c0392b;
+  border-color: var(--error);
 }
 
 .auth-password-toggle {
@@ -98,6 +125,10 @@
   cursor: pointer;
 }
 
+.auth-password-toggle:hover {
+  background: var(--gold-wash);
+}
+
 .auth-password-toggle:focus-visible {
   outline: 3px solid var(--gold);
   outline-offset: 0;
@@ -107,12 +138,11 @@
   margin: 0;
   font-size: 13px;
   font-weight: 400;
-  opacity: 0.75;
+  color: var(--olive-text-secondary);
 }
 
 .auth-hint--problem {
-  color: #c0392b;
-  opacity: 1;
+  color: var(--error);
 }
 
 .auth-submit {
@@ -131,7 +161,7 @@
 }
 
 .auth-submit:hover:not(:disabled) {
-  background: #3f4922;
+  background: var(--olive-hover);
 }
 
 .auth-submit:active:not(:disabled) {
@@ -150,7 +180,8 @@
 }
 
 .auth-toggle {
-  padding: 4px;
+  min-height: 36px;
+  padding: 6px 4px;
   font: inherit;
   font-size: 14px;
   color: var(--olive);
@@ -167,7 +198,13 @@
 }
 
 .auth-error {
-  color: #c0392b;
+  color: var(--error);
   font-size: 0.9rem;
   margin: 0;
+}
+
+@media (max-width: 480px) {
+  .auth-card {
+    padding: 28px 20px;
+  }
 }

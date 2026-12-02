@@ -117,3 +117,12 @@ it("COL-08-T-3 sends note mutation requests and maps errors", async () => {
   }
   expect(unauthorized).toHaveBeenCalledTimes(3);
 });
+
+it("getNotes rejects malformed non-array responses", async () => {
+  for (const body of [null, {}, { notes: "not-an-array" }]) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(body)));
+    await expect(getNotes("/works/OL1W")).rejects.toThrow(
+      "Could not load your notes.",
+    );
+  }
+});

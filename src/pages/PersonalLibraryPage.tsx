@@ -97,16 +97,39 @@ function PersonalLibraryPage() {
   const [ratings, setRatings] = useState<Map<string, number>>(() => new Map());
   const [selectedTags, setSelectedTags] = useState<string[]>([]); // a book must have every one; empty shows all
   const [loadAttempt, setLoadAttempt] = useState(0); // bumped by "Try again" to reload
+  const statusSelectRefs = useRef<Map<number, HTMLSelectElement>>(new Map());
+  const pendingFocusBookId = useRef<number | null>(null);
+
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const bookId = pendingFocusBookId.current;
+    if (bookId === null || updatingReadingStatusIds.has(bookId)) return;
+    const select = statusSelectRefs.current.get(bookId);
+    pendingFocusBookId.current = null;
+    if (select && !select.disabled) {
+      select.focus();
+    }
+  }, [updatingReadingStatusIds, books]);
 
   async function commitRemoval(removal: PendingRemoval) {
     setCommittingRemovals((current) => [...current, removal]);
     try {
       await removeSavedBook(removal.id);
+      if (!mounted.current) return;
       setBooks((currentBooks) =>
         currentBooks.filter((book) => book.id !== removal.id),
       );
       setCollectionsRevision((current) => current + 1);
     } catch (err) {
+      if (!mounted.current) return;
       setRemovalError(
         errorMessage(err, {
           fallback: `Could not remove “${removal.title}” from your library.`,
@@ -117,9 +140,11 @@ function PersonalLibraryPage() {
         }),
       );
     } finally {
-      setCommittingRemovals((current) =>
-        current.filter((book) => book.id !== removal.id),
-      );
+      if (mounted.current) {
+        setCommittingRemovals((current) =>
+          current.filter((book) => book.id !== removal.id),
+        );
+      }
     }
   }
 
@@ -128,18 +153,21 @@ function PersonalLibraryPage() {
     const removal = pendingRemovalRef.current;
     pendingRemovalRef.current = null;
     setPendingRemoval(null);
-    if (removal) void commitRemoval(removal);
+    return removal ? commitRemoval(removal) : Promise.resolve();
   }
 
   function removeBook(id: number, title: string) {
     const book = books.find((book) => book.id === id);
     if (!book) return;
-    flushRemoval(); // only one removal waits on Undo at a time
+    void flushRemoval(); // only one removal waits on Undo at a time
     setRemovalError("");
     const removal = { id, title, bookKey: book.bookKey };
     pendingRemovalRef.current = removal;
     setPendingRemoval(removal);
-    removalTimer.current = window.setTimeout(flushRemoval, UNDO_REMOVE_MS);
+    removalTimer.current = window.setTimeout(
+      () => void flushRemoval(),
+      UNDO_REMOVE_MS,
+    );
   }
 
   function undoRemoval() {
@@ -165,6 +193,11 @@ function PersonalLibraryPage() {
   ) {
     const previousStatus = books.find((book) => book.id === id)?.readingStatus;
     if (!previousStatus) return;
+
+    const currentSelect = statusSelectRefs.current.get(id);
+    if (currentSelect && document.activeElement === currentSelect) {
+      pendingFocusBookId.current = id;
+    }
 
     setReadingStatusErrors((currentErrors) => {
       const nextErrors = { ...currentErrors };
@@ -264,7 +297,10 @@ function PersonalLibraryPage() {
     return () => controller.abort();
   }, [loadAttempt]);
 
-  function viewBook(bookKey: string, showNotes = false) {
+  async function viewBook(bookKey: string, showNotes = false) {
+    if (pendingRemovalRef.current) {
+      await flushRemoval();
+    }
     const state: BookDetailsLocationState = {
       backLabel: "Back to My Library",
     };
@@ -294,22 +330,29 @@ function PersonalLibraryPage() {
   }
 
   function renderBook(book: PersonalLibraryBook) {
-    const title = book.details?.title ?? "Book details unavailable";
+    const title =
+      book.details === undefined
+        ? "this book"
+        : (book.details?.title ?? "Book details unavailable");
     return (
       <SavedBookCard
         key={book.id}
         book={book}
         rating={ratings.get(book.bookKey)}
         noteCount={book.noteCount}
-        onViewNotes={() => viewBook(book.bookKey, true)}
+        onViewNotes={() => void viewBook(book.bookKey, true)}
         removeFrom="library"
-        onViewBook={() => viewBook(book.bookKey)}
+        onViewBook={() => void viewBook(book.bookKey)}
         onReadingStatusChange={(status) =>
           void updateReadingStatus(book.id, title, status)
         }
         onRemove={() => removeBook(book.id, title)}
         isUpdatingReadingStatus={updatingReadingStatusIds.has(book.id)}
         readingStatusError={readingStatusErrors[book.id]}
+        statusSelectRef={(element) => {
+          if (element) statusSelectRefs.current.set(book.id, element);
+          else statusSelectRefs.current.delete(book.id);
+        }}
       />
     );
   }
@@ -431,7 +474,7 @@ function PersonalLibraryPage() {
                         key={status}
                         aria-labelledby={headingId}
                       >
-                        <h3
+                        <h2
                           className="personal-library-shelf-title"
                           id={headingId}
                         >
@@ -439,7 +482,7 @@ function PersonalLibraryPage() {
                           <span className="personal-library-shelf-count">
                             {shelf.length}
                           </span>
-                        </h3>
+                        </h2>
                         <ul
                           className="saved-book-grid"
                           aria-labelledby={headingId}

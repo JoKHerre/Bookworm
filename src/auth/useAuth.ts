@@ -4,6 +4,7 @@ import { type Credentials, type PublicUser } from "../../shared/auth";
 export type AuthContextValue = {
   user: PublicUser | null;
   loading: boolean;
+  sessionExpired: boolean;
   login: (credentials: Credentials) => Promise<void>;
   register: (credentials: Credentials) => Promise<void>;
   logout: () => Promise<void>;

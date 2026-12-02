@@ -27,7 +27,7 @@ export class PromiseCache<V> {
     load: (signal: AbortSignal) => Promise<V>,
     signal?: AbortSignal,
   ): Promise<V> {
-    signal?.throwIfAborted();
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const entry = this.#lookup(key) ?? this.#start(key, load);
     if (entry.settled) return entry.value;
 
@@ -48,6 +48,10 @@ export class PromiseCache<V> {
         signal.removeEventListener("abort", onAbort);
       });
     });
+  }
+
+  delete(key: string) {
+    this.#entries.delete(key);
   }
 
   clear() {
@@ -76,6 +80,7 @@ export class PromiseCache<V> {
     entry.value.then(
       () => {
         entry.settled = true;
+        entry.expiresAt = Date.now() + this.#ttlMs;
       },
       () => {
         entry.settled = true;

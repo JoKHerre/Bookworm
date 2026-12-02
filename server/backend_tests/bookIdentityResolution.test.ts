@@ -93,7 +93,11 @@ test("book identity resolution rejects an invalid redirect destination", async (
 
 test("book identity resolution rejects a malformed final work key", async () => {
   stubWorks({ "/works/OL1W": { key: "/authors/OL1A", title: "Dune" } });
-  await assert.rejects(resolveBookKey("/works/OL1W"), ZodError);
+  await assert.rejects(resolveBookKey("/works/OL1W"), {
+    name: "OpenLibraryError",
+    status: 502,
+    message: "Unexpected work key",
+  });
 });
 
 test("book identity resolution stops redirect loops instead of returning an unresolved key", async () => {

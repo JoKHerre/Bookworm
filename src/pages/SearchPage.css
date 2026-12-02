@@ -3,13 +3,11 @@
   padding: var(--page-top) var(--page-inline) var(--page-bottom);
   background: var(--cream);
   color: var(--olive);
-  min-height: 100vh;
-  box-sizing: border-box;
+  text-align: left;
 }
 
 .search-intro {
   margin-bottom: 12px;
-  margin-inline: auto;
 }
 
 .book-search-form {
@@ -51,11 +49,16 @@
     transform 0.05s;
 }
 
-.book-search-form button:hover {
-  background: #3f4922;
+.book-search-form button:hover:not(:disabled) {
+  background: var(--olive-hover);
 }
 
-.book-search-form button:active {
+.book-search-form button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.book-search-form button:active:not(:disabled) {
   transform: translateY(1px);
 }
 
@@ -69,7 +72,6 @@
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 24px;
   padding: 0;
-  margin-inline: auto;
 }
 
 .search-message {
@@ -80,7 +82,7 @@
 
 p.search-message,
 .search-message p {
-  opacity: 0.7;
+  color: var(--olive-text-secondary);
 }
 
 .search-message p {
@@ -96,6 +98,16 @@ p.search-message,
   border: none;
   border-radius: 10px;
   cursor: pointer;
+}
+
+.search-message button:hover {
+  background: var(--olive-hover);
+}
+
+.search-message button:focus-visible,
+.search-more button:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
 }
 
 .search-more {
@@ -187,7 +199,7 @@ p.search-message,
 }
 
 .view-toggle button:focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 3px solid var(--gold);
   outline-offset: 2px;
 }
 
@@ -195,7 +207,6 @@ p.search-message,
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin: 0 auto;
 }
 
 .book-list-item {
@@ -211,7 +222,7 @@ p.search-message,
 }
 
 .book-list-item:hover {
-  background: #eee5d5;
+  background: var(--cream-hover);
 }
 
 .book-list-open {
@@ -251,18 +262,24 @@ p.search-message,
 }
 
 .book-list-info {
+  display: block;
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.book-list-info h2 {
+.book-list-title {
+  display: block;
   margin: 0 0 8px;
+  font-family: var(--heading);
   font-size: 18px;
+  font-weight: 600;
   line-height: 1.3;
 }
 
 .book-list-author,
 .book-list-year {
+  display: block;
   margin: 4px 0;
   font-size: 14px;
   line-height: 1.4;
@@ -273,7 +290,7 @@ p.search-message,
 }
 
 .book-list-year {
-  opacity: 0.75;
+  color: var(--olive-text-secondary);
 }
 
 .book-grid-item {
@@ -306,7 +323,7 @@ p.search-message,
 }
 
 .result-save button:hover:not(:disabled) {
-  background: #3f4922;
+  background: var(--olive-hover);
 }
 
 .result-save button:disabled {
@@ -334,10 +351,6 @@ p.search-message,
 }
 
 @media (max-width: 600px) {
-  .search-results-toolbar {
-    align-items: center;
-  }
-
   .book-list-item {
     gap: 8px;
     padding-right: 12px;
@@ -353,13 +366,39 @@ p.search-message,
     height: 90px;
   }
 
-  .book-list-info h2 {
+  .book-list-title {
     font-size: 15px;
   }
 
   .book-list-author,
   .book-list-year {
     font-size: 12px;
+  }
+
+  .search-filter select {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .book-list-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-right: 0;
+  }
+
+  .book-list-item .result-save {
+    padding: 0 12px 12px;
+    text-align: left;
+  }
+
+  .book-list-item .result-save button {
+    width: 100%;
+  }
+
+  .book-list-item .result-save p {
+    max-width: none;
   }
 }
 
@@ -414,7 +453,7 @@ p.search-message,
 
 .book-suggestion:hover,
 .book-suggestion.active {
-  background: #eee5d5;
+  background: var(--cream-hover);
 }
 
 .book-suggestion-title,
@@ -481,12 +520,23 @@ p.search-message,
   cursor: pointer;
 }
 
+.search-filter-chips button:hover {
+  background: var(--olive-hover);
+  border-color: var(--olive-hover);
+}
+
 .search-filter-chips .search-filter-reset {
   color: var(--olive);
   background: transparent;
   border-color: transparent;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.search-filter-chips .search-filter-reset:hover {
+  color: var(--gold);
+  background: transparent;
+  border-color: transparent;
 }
 
 .search-filter-chips button:focus-visible {

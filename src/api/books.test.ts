@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  getBookAvailability,
   getBookDetails,
+  getBookISBNs,
+  getBookSuggestions,
   getSimilarBooks,
   matchImportRows,
   searchBooks,
+  searchLibraryByTitle,
 } from "./books";
 import { jsonResponse } from "../test/renderWithProviders";
 
@@ -257,5 +261,109 @@ describe("api/books", () => {
         "Could not match these books.",
       );
     }
+  });
+
+  it("getBookSuggestions and getBookDetails build expected query strings", async () => {
+    const fetchMock = vi.fn<(input: string) => Promise<Response>>(() =>
+      Promise.resolve(jsonResponse({ books: [], total: 0 })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getBookSuggestions("dune", signal);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/books/suggestions?q=dune");
+
+    await getBookDetails("/works/OL1W", signal, false);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "/api/books/details?key=%2Fworks%2FOL1W&includeAuthors=false",
+    );
+  });
+
+  it("getBookISBNs validates response shape, offset match, and editionsChecked bound", async () => {
+    const valid = {
+      groups: {
+        physical: { isbn_13: ["9780441172719"], isbn_10: [] },
+        ebook: { isbn_13: [], isbn_10: [] },
+        other: { isbn_13: [], isbn_10: [] },
+      },
+      pagination: {
+        offset: 5,
+        editionsChecked: 2,
+        totalEditions: 10,
+        nextOffset: 7,
+      },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(valid));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      getBookISBNs("/works/OL1W", signal, {
+        language: "all",
+        format: "physical",
+        offset: 5,
+        limit: 2,
+      }),
+    ).resolves.toEqual(valid);
+
+    const url = new URL(
+      fetchMock.mock.calls[0]?.[0] as string,
+      "http://localhost",
+    );
+    expect(url.pathname).toBe("/api/books/isbns");
+    expect(url.searchParams.get("language")).toBe("all");
+    expect(url.searchParams.get("format")).toBe("physical");
+    expect(url.searchParams.get("offset")).toBe("5");
+    expect(url.searchParams.get("limit")).toBe("2");
+
+    // Mismatched offset or editionsChecked > limit is rejected
+    for (const bad of [
+      { ...valid, pagination: { ...valid.pagination, offset: 0 } },
+      { ...valid, pagination: { ...valid.pagination, editionsChecked: 3 } },
+      { groups: {} },
+    ]) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(bad)));
+      await expect(
+        getBookISBNs("/works/OL1W", signal, { offset: 5, limit: 2 }),
+      ).rejects.toThrow("Unable to read ISBNs.");
+    }
+  });
+
+  it("getBookAvailability and searchLibraryByTitle validate their responses", async () => {
+    const avail = {
+      status: "not_found",
+      availability: null,
+      reason: "no_match",
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(avail)));
+    await expect(getBookAvailability("/works/OL1W", signal)).resolves.toEqual(
+      avail,
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ status: "bogus" })),
+    );
+    await expect(getBookAvailability("/works/OL1W", signal)).rejects.toThrow(
+      "Unable to read library availability.",
+    );
+
+    const titleResults = {
+      results: [{ bibid: "123", title: "Dune", format: "Book" }],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(titleResults));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      searchLibraryByTitle("Dune", "ebook", signal),
+    ).resolves.toEqual(titleResults);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/books/library-search?title=Dune&format=ebook",
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ results: [{ bibid: "bad" }] })),
+    );
+    await expect(searchLibraryByTitle("Dune", "book", signal)).rejects.toThrow(
+      "Unable to read library search results.",
+    );
   });
 });

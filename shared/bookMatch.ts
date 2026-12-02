@@ -95,8 +95,45 @@ function normalizeAuthor(name: string): string {
   return normalize(parts.length === 2 ? `${parts[1]} ${parts[0]}` : name);
 }
 
+const GENERATIONAL_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
+
+function authorTokens(name: string): string[] {
+  const tokens = name.split(" ").filter(Boolean);
+  while (
+    tokens.length > 1 &&
+    GENERATIONAL_SUFFIXES.has(tokens[tokens.length - 1]!)
+  ) {
+    tokens.pop();
+  }
+  return tokens;
+}
+
 function surname(name: string): string {
-  return name.slice(name.lastIndexOf(" ") + 1);
+  const tokens = authorTokens(name);
+  return tokens[tokens.length - 1] ?? "";
+}
+
+function tokenMatches(a: string, b: string): boolean {
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+// Primary given names must match by prefix/initial (so "F." and "Herman" match
+// "Frank" and "Hermann", while "John A. Smith" doesn't match "Mary A. Smith").
+// Also allow an initial-first name like "F. Scott Fitzgerald" to match "Scott Fitzgerald".
+function givenNamesCompatible(row: string, candidate: string): boolean {
+  const rowGiven = authorTokens(row).slice(0, -1);
+  const candGiven = authorTokens(candidate).slice(0, -1);
+  const [r0, r1] = rowGiven;
+  const [c0, c1] = candGiven;
+  if (!r0 || !c0) return true;
+  if (tokenMatches(r0, c0)) return true;
+  if (r0.length === 1 && r1 && c0.length > 1 && tokenMatches(r1, c0)) {
+    return true;
+  }
+  if (c0.length === 1 && c1 && r0.length > 1 && tokenMatches(r0, c1)) {
+    return true;
+  }
+  return false;
 }
 
 export function authorsMatch(
@@ -105,18 +142,22 @@ export function authorsMatch(
 ): boolean {
   const row = normalizeAuthor(rowAuthor);
   if (!row) return false;
+  const rowSurname = surname(row);
   return candidateAuthors.some((author) => {
     const candidate = normalizeAuthor(author);
     return (
       candidate !== "" &&
-      (candidate === row || surname(candidate) === surname(row))
+      (candidate === row ||
+        (surname(candidate) === rowSurname &&
+          givenNamesCompatible(row, candidate)))
     );
   });
 }
 
 // by surname, so "Herman Hesse" and "Hermann Hesse" are one author
 function authorKey(book: BookSearchResult) {
-  return surname(normalizeAuthor(book.author_name?.[0] ?? ""));
+  const key = surname(normalizeAuthor(book.author_name?.[0] ?? ""));
+  return key || book.key;
 }
 
 // the candidate with far more editions than any book by another author
@@ -178,8 +219,9 @@ export function matchNeedsCheck(
 ): boolean {
   const bookTitle = normalizeTitle(book.title);
   const sameTitle =
-    normalizeTitle(row.title) === bookTitle ||
-    normalizeTitle(row.title.split(":")[0]!) === bookTitle;
+    bookTitle !== "" &&
+    (normalizeTitle(row.title) === bookTitle ||
+      normalizeTitle(row.title.split(":")[0]!) === bookTitle);
   return (
     !sameTitle ||
     (row.author.trim() !== "" &&

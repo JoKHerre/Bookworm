@@ -5,7 +5,8 @@ import {
   openLibrarySimilarSearchResponse,
   openLibraryWork,
   openLibraryWorkRecord,
-  openLibraryAuthor,
+  openLibraryAuthorKey,
+  openLibraryAuthorRecord,
   openLibraryEditionsResponse,
 } from "./openLibrarySchemas.ts";
 
@@ -46,7 +47,7 @@ const languageCodes = {
   French: "fre",
 };
 
-const MAX_WORK_REDIRECTS = 3;
+const MAX_REDIRECTS = 3;
 
 // Works and authors rarely change, and the library page asks for every saved
 // book's details on each load, so keep them for an hour.
@@ -91,6 +92,7 @@ async function fetchOpenLibrary<T extends z.ZodType>(
   signal?: AbortSignal,
 ): Promise<z.infer<T>> {
   const response = await fetch(`${BASE_URL}${path}`, {
+    headers: { "User-Agent": "Bookworm" },
     signal: signal
       ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
       : AbortSignal.timeout(10000),
@@ -212,8 +214,9 @@ function toSuggestionQuery(query: string): string {
 
 export async function searchOpenLibrarySuggestions(
   query: string,
+  signal?: AbortSignal,
 ): Promise<BookSearchResponse> {
-  return searchOpenLibraryQuery(toSuggestionQuery(query), 5).then(
+  return searchOpenLibraryQuery(toSuggestionQuery(query), 5, 1, signal).then(
     (results) => ({
       ...results,
       books: results.books.slice(0, 5),
@@ -239,7 +242,7 @@ export async function getSimilarBooks(
 
   try {
     const work = await getWork(key, requestSignal);
-    if (work.key !== key || !work.title.trim()) {
+    if (!work.title.trim()) {
       throw new OpenLibraryError("Invalid source work", 502);
     }
 
@@ -271,7 +274,7 @@ export async function getSimilarBooks(
     }
 
     return similarBooksResponse.parse({
-      books: rankSimilarBooks(key, profile, data.docs),
+      books: rankSimilarBooks(new Set([key, work.key]), profile, data.docs),
     });
   } finally {
     clearTimeout(timeout);
@@ -378,13 +381,18 @@ function getWork(key: string, signal?: AbortSignal) {
     key,
     async (shared) => {
       let current = key;
-      for (let hop = 0; hop <= MAX_WORK_REDIRECTS; hop++) {
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         const record = await fetchOpenLibrary(
           `${current}.json`,
           openLibraryWorkRecord,
           shared,
         );
-        if (!("location" in record)) return record;
+        if (!("location" in record)) {
+          if (record.key !== current) {
+            throw new OpenLibraryError("Unexpected work key", 502);
+          }
+          return record;
+        }
         current = openLibraryWorkKey.parse(record.location);
       }
       throw new OpenLibraryError(`Too many redirects from ${key}`, 502);
@@ -406,10 +414,21 @@ export async function resolveBookKey(
 function getAuthorName(key: string, signal?: AbortSignal) {
   return authorNameCache.get(
     key,
-    (shared) =>
-      fetchOpenLibrary(`${key}.json`, openLibraryAuthor, shared).then(
-        ({ name }) => name,
-      ),
+    async (shared) => {
+      let current = openLibraryAuthorKey.parse(key);
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        const record = await fetchOpenLibrary(
+          `${current}.json`,
+          openLibraryAuthorRecord,
+          shared,
+        );
+        if (!("location" in record)) {
+          return record.name;
+        }
+        current = openLibraryAuthorKey.parse(record.location);
+      }
+      throw new OpenLibraryError(`Too many redirects from ${key}`, 502);
+    },
     signal,
   );
 }
@@ -547,13 +566,14 @@ export async function getBookDetails(
       )
     : [];
 
+  const covers = work.covers?.filter((id) => Number.isInteger(id) && id > 0);
   return {
     key: work.key,
     authors: authors.filter((name): name is string => Boolean(name)),
     title: work.title,
     description: work.description,
     first_publish_date: work.first_publish_date,
-    covers: work.covers,
+    covers: covers?.length ? covers : undefined,
     subjects: work.subjects,
     tags: toTags(work.subjects),
   };

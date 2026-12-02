@@ -139,21 +139,25 @@ function RowSearch({
       )}
       {results &&
         (results.length === 0 ? (
-          <p>No books found.</p>
+          <p role="status">No books found.</p>
         ) : (
           <ul className="import-results">
-            {results.map((book) => (
-              <li key={book.key}>
-                <span>{bookLabel(book)}</span>
-                <button
-                  className="import-secondary import-small"
-                  type="button"
-                  onClick={() => onChoose(book)}
-                >
-                  Choose
-                </button>
-              </li>
-            ))}
+            {results.map((book, index) => {
+              const labelId = `import-result-${row.row}-${index}`;
+              return (
+                <li key={book.key}>
+                  <span id={labelId}>{bookLabel(book)}</span>
+                  <button
+                    className="import-secondary import-small"
+                    type="button"
+                    aria-describedby={labelId}
+                    onClick={() => onChoose(book)}
+                  >
+                    Choose
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         ))}
     </form>
@@ -216,12 +220,21 @@ function ImportBooksPage() {
   const [searchRow, setSearchRow] = useState<number | null>(null); // row number whose search form is open
   const [chosen, setChosen] = useState<Set<number>>(new Set()); // row numbers matched by a search the user ran
   const [expired, setExpired] = useState(false); // the session expired while matching, so retrying can't work
-  const [importing, setImporting] = useState(false); // whether the books are being saved to the library
-  const [result, setResult] = useState<ImportBooksResponse | null>(null); // counts returned after importing
+  const [importing, setImporting] = useState(false);
+  const [result, setResult] = useState<ImportBooksResponse | null>(null);
   const matchController = useRef<AbortController | null>(null);
-  const focusKey = useRef<string | null>(null); // preview book to focus once a search result is chosen
+  const importController = useRef<AbortController | null>(null);
+  const uploadToken = useRef(0);
+  const focusKey = useRef<string | null>(null);
 
-  useEffect(() => () => matchController.current?.abort(), []);
+  useEffect(
+    () => () => {
+      uploadToken.current += 1;
+      matchController.current?.abort();
+      importController.current?.abort();
+    },
+    [],
+  );
 
   function stopMatching() {
     matchController.current?.abort();
@@ -232,7 +245,12 @@ function ImportBooksPage() {
   // choosing (or clearing) a file replaces any previous result
   function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
     const chosen = event.target.files?.[0] ?? null;
+    uploadToken.current += 1;
     stopMatching();
+    importController.current?.abort();
+    importController.current = null;
+    setReading(false);
+    setImporting(false);
     setParsed(null);
     setReadyName("");
     setMatches([]);
@@ -285,7 +303,11 @@ function ImportBooksPage() {
         if (controller.signal.aborted) return;
         expired = isExpiredSession(err);
         if (expired) {
-          setError((err as Error).message);
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Your session has expired. Please log in again.",
+          );
           setExpired(true);
         }
         results = batch.map(() => ({ status: "failed" }));
@@ -310,7 +332,8 @@ function ImportBooksPage() {
   }
 
   async function handleUpload() {
-    if (!file) return;
+    if (!file || importing) return;
+    const token = ++uploadToken.current;
     stopMatching();
     setReading(true);
     setError("");
@@ -324,7 +347,9 @@ function ImportBooksPage() {
     setResult(null);
     let valid: ImportRow[] = [];
     try {
-      const result = parseImportCsv(await file.text());
+      const text = await file.text();
+      if (uploadToken.current !== token) return;
+      const result = parseImportCsv(text);
       if (result.ok) {
         const validated = validateImportRows(result.rows);
         valid = validated.valid;
@@ -335,10 +360,13 @@ function ImportBooksPage() {
         setError(result.error);
       }
     } catch {
+      if (uploadToken.current !== token) return;
       setError("Could not read this file.");
     } finally {
-      setReading(false);
+      if (uploadToken.current === token) setReading(false);
     }
+
+    if (uploadToken.current !== token) return;
 
     // rows with a book_key are already matched
     setMatches(
@@ -432,7 +460,7 @@ function ImportBooksPage() {
         onClick={() => setSearchRow(open ? null : row.row)}
       >
         <span aria-hidden="true">{open ? "Close" : "Search"}</span>
-        <span className="import-hidden">
+        <span className="visually-hidden">
           {open ? "Close search for" : "Search for"} {rowLabel(row)}
         </span>
       </button>
@@ -474,14 +502,23 @@ function ImportBooksPage() {
     keys.map((key) => bookByKey.get(key) ?? { key, title: key });
 
   async function handleImport() {
+    if (importing || matching || bookKeys.length === 0) return;
+    const controller = new AbortController();
+    importController.current = controller;
     setImporting(true);
     setError("");
     try {
-      setResult(await importBooks(bookKeys));
+      const imported = await importBooks(bookKeys, controller.signal);
+      if (!controller.signal.aborted) setResult(imported);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not import.");
+      if (!controller.signal.aborted) {
+        setError(err instanceof Error ? err.message : "Could not import.");
+      }
     } finally {
-      setImporting(false);
+      if (importController.current === controller) {
+        importController.current = null;
+      }
+      if (!controller.signal.aborted) setImporting(false);
     }
   }
 
@@ -496,7 +533,12 @@ function ImportBooksPage() {
       <div className="import-card">
         <label className="import-field">
           <span>Choose a CSV file</span>
-          <input type="file" accept=".csv" onChange={handleChange} />
+          <input
+            type="file"
+            accept=".csv"
+            disabled={importing}
+            onChange={handleChange}
+          />
         </label>
 
         {file && (
@@ -509,7 +551,7 @@ function ImportBooksPage() {
           <button
             className={parsed ? "import-secondary" : "import-upload"}
             type="button"
-            disabled={!file || reading}
+            disabled={!file || reading || importing}
             onClick={() => void handleUpload()}
           >
             {reading ? "Reading…" : "Upload"}

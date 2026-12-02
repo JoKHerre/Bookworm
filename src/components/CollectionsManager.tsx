@@ -265,6 +265,12 @@ export default function CollectionsManager({
             : `Delete ${editor.collection.name}`
       }
       onSubmit={(event) => void submit(event)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !pending) {
+          event.preventDefault();
+          closeEditor();
+        }
+      }}
       aria-busy={pending}
     >
       {editor.kind === "delete" ? (
@@ -358,7 +364,8 @@ export default function CollectionsManager({
         </button>
       </div>
       {notice && <p role="status">{notice}</p>}
-      {(refreshing && !loadError) || (loading && collections.length === 0) ? (
+      {(refreshing && !editor && !loadError) ||
+      (loading && collections.length === 0) ? (
         <p role="status">Loading collections…</p>
       ) : loadError ? (
         <div role="alert">

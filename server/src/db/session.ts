@@ -34,23 +34,25 @@ export async function validateSessionToken(
     .innerJoin(users, eq(sessions.userId, users.id))
     .where(eq(sessions.id, sessionId));
   if (result.length < 1) {
-    return { session: null, user: null };
+    return { session: null, user: null, extended: false };
   }
   const { user, session } = result[0]!;
 
   if (Date.now() >= session.expiresAt.getTime()) {
     await db.delete(sessions).where(eq(sessions.id, session.id));
-    return { session: null, user: null };
+    return { session: null, user: null, extended: false };
   }
   // if we have less than 15 days then reset session to expire 30 days from now
+  let extended = false;
   if (Date.now() >= session.expiresAt.getTime() - 1000 * 60 * 60 * 24 * 15) {
     session.expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
     await db
       .update(sessions)
       .set({ expiresAt: session.expiresAt })
       .where(eq(sessions.id, session.id));
+    extended = true;
   }
-  return { session, user };
+  return { session, user, extended };
 }
 
 export async function deleteExpiredSessions(): Promise<void> {
@@ -62,4 +64,5 @@ export async function invalidateSession(sessionId: string): Promise<void> {
 }
 
 export type SessionValidationResult =
-  { session: Session; user: PublicUser } | { session: null; user: null };
+  | { session: Session; user: PublicUser; extended: boolean }
+  | { session: null; user: null; extended: false };

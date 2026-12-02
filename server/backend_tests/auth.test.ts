@@ -7,11 +7,15 @@ assertTestDatabaseUrl();
 const [
   { db, pool },
   { sessions, users },
+  { deleteExpiredSessions },
+  { isSecureCookie },
   { hashPassword, verifyPassword },
   { createApp },
 ] = await Promise.all([
   import("../src/db/index.ts"),
   import("../src/db/schema.ts"),
+  import("../src/db/session.ts"),
+  import("../src/auth/cookie.ts"),
   import("../src/auth/password.ts"),
   import("../src/app.ts"),
 ]);
@@ -284,7 +288,7 @@ test("ACC-02-T-7 an expired session is rejected and deleted", async () => {
 
   await db
     .update(sessions)
-    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .set({ expiresAt: new Date(0) })
     .where(eq(sessions.id, id));
 
   assert.equal((await me(token)).status, 401);
@@ -339,4 +343,90 @@ test("ACC-03-T-4 can log back in after logging out", async () => {
   const res = await post("/login", { email, password: PASSWORD });
   assert.equal(res.status, 200);
   assert.equal((await me(sessionToken(res))).status, 200);
+});
+
+test("verifyPassword rejects malformed hex without throwing", async () => {
+  assert.equal(await verifyPassword(PASSWORD, "a:zzzz"), false);
+  assert.equal(await verifyPassword(PASSWORD, "abcd:efgh:1234"), false);
+});
+
+test("/me does not re-emit Set-Cookie when the session was not extended", async () => {
+  const { token } = await register();
+  const res = await me(token);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.getSetCookie().length, 0);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+});
+
+test("registering while logged in invalidates the previous session", async () => {
+  const { token: oldToken } = await register();
+  const res = await post(
+    "/register",
+    { email: uniqueEmail(), password: PASSWORD },
+    oldToken,
+  );
+  assert.equal(res.status, 201);
+  assert.equal((await me(oldToken)).status, 401);
+  assert.equal((await me(sessionToken(res))).status, 200);
+});
+
+test("sliding window extends a session with less than 15 days left and re-emits Set-Cookie", async () => {
+  const { token } = await register();
+  const { hash } = await import("node:crypto");
+  const id = hash("sha256", token);
+
+  const tenDaysMs = 10 * 24 * 60 * 60 * 1000;
+  const shortenedExpiry = new Date(Date.now() + tenDaysMs);
+  await db
+    .update(sessions)
+    .set({ expiresAt: shortenedExpiry })
+    .where(eq(sessions.id, id));
+
+  const res = await me(token);
+  assert.equal(res.status, 200);
+  assert.equal(sessionToken(res), token);
+
+  const [updated] = await db.select().from(sessions).where(eq(sessions.id, id));
+  assert.ok(updated);
+  assert.ok(
+    updated.expiresAt.getTime() > Date.now() + 25 * 24 * 60 * 60 * 1000,
+    "Expected session expiration to be extended to ~30 days",
+  );
+});
+
+test("deleteExpiredSessions removes only expired sessions", async () => {
+  const expired = await register();
+  const active = await register();
+  const { hash } = await import("node:crypto");
+  const expiredId = hash("sha256", expired.token);
+  const activeId = hash("sha256", active.token);
+
+  await db
+    .update(sessions)
+    .set({ expiresAt: new Date(0) })
+    .where(eq(sessions.id, expiredId));
+
+  await deleteExpiredSessions();
+
+  assert.equal(
+    (await db.select().from(sessions).where(eq(sessions.id, expiredId))).length,
+    0,
+  );
+  assert.equal(
+    (await db.select().from(sessions).where(eq(sessions.id, activeId))).length,
+    1,
+  );
+});
+
+test("isSecureCookie follows NODE_ENV=production unless COOKIE_SECURE overrides it", () => {
+  assert.equal(isSecureCookie({ NODE_ENV: "development" }), false);
+  assert.equal(isSecureCookie({ NODE_ENV: "production" }), true);
+  assert.equal(
+    isSecureCookie({ NODE_ENV: "development", COOKIE_SECURE: "true" }),
+    true,
+  );
+  assert.equal(
+    isSecureCookie({ NODE_ENV: "production", COOKIE_SECURE: "false" }),
+    false,
+  );
 });

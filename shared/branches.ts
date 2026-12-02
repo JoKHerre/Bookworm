@@ -13,6 +13,8 @@ export const SCPL_BRANCHES = [
 
 export type BranchName = (typeof SCPL_BRANCHES)[number];
 
-export function isBranchName(value: unknown): value is BranchName {
-  return SCPL_BRANCHES.some((b) => b === value);
+const BRANCH_SET: ReadonlySet<string> = new Set(SCPL_BRANCHES);
+
+export function isBranchName(value: string): value is BranchName {
+  return BRANCH_SET.has(value);
 }

@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IMPORT_MAX_FILE_BYTES } from "../../shared/bookImport";
@@ -308,6 +308,75 @@ describe("ImportBooksPage", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+  it("locks the file controls and sends one import at a time", async () => {
+    let finishImport!: () => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishImport = () =>
+            resolve(jsonResponse({ added: ["/works/OL1W"], alreadySaved: [] }));
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    setup();
+    await choose(csv("books.csv", "title,book_key\nDune,/works/OL1W\n"));
+    await userEvent.click(upload());
+    await userEvent.click(await importButton("1 book"));
+
+    const importing = screen.getByRole("button", { name: "Importing…" });
+    expect(importing).toBeDisabled();
+    expect(screen.getByLabelText("Choose a CSV file")).toBeDisabled();
+    expect(upload()).toBeDisabled();
+    await userEvent.click(importing);
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    act(() => finishImport());
+    expect(
+      await screen.findByText("Imported 1 book. 0 already in your library."),
+    ).toBeInTheDocument();
+  });
+
+  it("aborts an import when leaving the page", async () => {
+    let importSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        importSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      }),
+    );
+    const { unmount } = setup();
+    await choose(csv("books.csv", "title,book_key\nDune,/works/OL1W\n"));
+    await userEvent.click(upload());
+    await userEvent.click(await importButton("1 book"));
+
+    expect(importSignal?.aborted).toBe(false);
+    unmount();
+    expect(importSignal?.aborted).toBe(true);
+  });
+
+  it("ignores a slow file read once another file is chosen", async () => {
+    setup();
+    let finishRead!: (text: string) => void;
+    const slow = csv("slow.csv");
+    slow.text = () =>
+      new Promise((resolve) => {
+        finishRead = resolve;
+      });
+    await choose(slow);
+    await userEvent.click(upload());
+    expect(screen.getByRole("button", { name: "Reading…" })).toBeDisabled();
+
+    await choose(csv("one.csv", "title\nDune\n"));
+    await act(async () => finishRead("title\nDune\nEmma\nArrival\n"));
+    expect(screen.queryByText(/of 3 books are valid/)).not.toBeInTheDocument();
+
+    await userEvent.click(upload());
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "1 of 1 book is valid.",
+    );
+  });
+
   it("IMP-02-T-3 matches rows in batches", async () => {
     let finish!: () => void;
     matchMock.mockImplementationOnce(

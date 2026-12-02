@@ -15,12 +15,13 @@ export interface ImportRow {
 export type ParseImportResult =
   { ok: true; rows: ImportRow[] } | { ok: false; error: string };
 
-// Split CSV text into records of fields (RFC 4180). Returns null when a quote is never closed.
+// Split CSV text into records of fields (RFC 4180). Returns null when a quote is never closed or malformed.
 function parseRecords(text: string): string[][] | null {
   const records: string[][] = [];
   let record: string[] = [];
   let field = "";
   let inQuotes = false;
+  let justClosedQuote = false;
   let touched = false; // whether the current record has any content yet
 
   for (let i = 0; i < text.length; i++) {
@@ -31,10 +32,30 @@ function parseRecords(text: string): string[][] | null {
         i++;
       } else if (char === '"') {
         inQuotes = false;
+        justClosedQuote = true;
       } else {
         field += char;
       }
-    } else if (char === '"') {
+    } else if (justClosedQuote) {
+      if (char === ",") {
+        record.push(field);
+        field = "";
+        justClosedQuote = false;
+        touched = true;
+      } else if (char === "\n" || char === "\r") {
+        if (char === "\r" && text[i + 1] === "\n") i++;
+        records.push([...record, field]);
+        record = [];
+        field = "";
+        justClosedQuote = false;
+        touched = false;
+      } else if (char === " " || char === "\t") {
+        continue;
+      } else {
+        return null;
+      }
+    } else if (char === '"' && field.trim() === "") {
+      field = "";
       inQuotes = true;
       touched = true;
     } else if (char === ",") {

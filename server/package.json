@@ -11,6 +11,9 @@
     "db:reconcile-books": "node --env-file-if-exists=.env scripts/reconcile-book-identities.ts"
   },
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
     "cheerio": "^1.2.0",
     "cookie-parser": "^1.4.7",

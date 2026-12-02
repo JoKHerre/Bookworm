@@ -17,13 +17,14 @@ export async function getInterests(signal?: AbortSignal) {
 }
 
 // replace the genres the signed-in user likes
-export async function saveInterests(genres: BookGenre[]) {
+export async function saveInterests(genres: BookGenre[], signal?: AbortSignal) {
   const fallback = "Could not save your genres.";
   let data: unknown;
   try {
     data = await apiRequest<unknown>("/api/interests", {
       method: "PUT",
       body: { genres },
+      signal,
     });
   } catch (err) {
     throw userError(err, { fallback, byStatus: { 0: "Unable to connect." } });

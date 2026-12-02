@@ -9,16 +9,23 @@ interface Options {
   route?: string | { pathname: string; search?: string; state?: unknown };
   user?: PublicUser | null;
   loading?: boolean;
+  sessionExpired?: boolean;
 }
 
 // Render `ui` at `route` with a router and a mocked auth context.
 export function renderWithProviders(
   ui: ReactElement,
-  { route = "/", user = null, loading = false }: Options = {},
+  {
+    route = "/",
+    user = null,
+    loading = false,
+    sessionExpired = false,
+  }: Options = {},
 ) {
   const auth: AuthContextValue = {
     user,
     loading,
+    sessionExpired,
     login: vi.fn().mockResolvedValue(undefined),
     register: vi.fn().mockResolvedValue(undefined),
     logout: vi.fn().mockResolvedValue(undefined),

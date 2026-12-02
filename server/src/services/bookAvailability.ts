@@ -1,14 +1,39 @@
 import { ISBN_EDITIONS_PAGE_SIZE } from "../../../shared/books.ts";
 import type { AvailabilityResponse } from "../../../shared/availability.ts";
 import { cleanIsbn, hasIsbnShape } from "../../../shared/isbn.ts";
+import { PromiseCache } from "./cache.ts";
 import { getISBNsForWork } from "./openLibrary.ts";
 import { checkIsbnAvailability } from "./libraryCatalog.ts";
 
 // Reaching a search limit is an incomplete lookup, not a catalog miss.
 const MAX_CATALOG_LOOKUPS = 10;
 const LOOKUP_TIMEOUT_MS = 20_000;
+const AVAILABILITY_CACHE_TTL_MS = 5 * 60 * 1000;
+const availabilityCache = new PromiseCache<AvailabilityResponse>(
+  AVAILABILITY_CACHE_TTL_MS,
+  500,
+);
+
+export function clearBookAvailabilityCache() {
+  availabilityCache.clear();
+}
 
 export async function checkBookAvailability(
+  workKey: string,
+  callerSignal?: AbortSignal,
+): Promise<AvailabilityResponse> {
+  const result = await availabilityCache.get(
+    workKey,
+    (sharedSignal) => runAvailabilityCheck(workKey, sharedSignal),
+    callerSignal,
+  );
+  if (result.status === "incomplete") {
+    availabilityCache.delete(workKey);
+  }
+  return result;
+}
+
+async function runAvailabilityCheck(
   workKey: string,
   callerSignal?: AbortSignal,
 ): Promise<AvailabilityResponse> {
