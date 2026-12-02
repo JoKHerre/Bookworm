@@ -43,6 +43,17 @@ describe("api/ratings", () => {
     await expect(saveRating("/works/OL1W", 4)).rejects.toThrow(
       "Unable to connect.",
     );
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse({ error: "Internal server error" }, 502),
+        ),
+    );
+    await expect(saveRating("/works/OL1W", 4)).rejects.toThrow(
+      "Could not save your rating. Please try again.",
+    );
   });
 
   it("TST-01-T-1 getRatings returns ratings", async () => {

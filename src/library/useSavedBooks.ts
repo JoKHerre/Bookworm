@@ -71,20 +71,47 @@ export function useSavedBooks() {
   );
   const [errors, setErrors] = useState<Record<string, string>>({}); // keyed by book key
 
+  const mutations = useRef({
+    version: 0,
+    books: new Map<string, { version: number; book: SavedBook }>(),
+  });
+  const recordSavedBook = useCallback((book: SavedBook) => {
+    for (const [key, mutation] of mutations.current.books)
+      if (mutation.book.id === book.id) mutations.current.books.delete(key);
+    mutations.current.books.set(book.bookKey, {
+      version: ++mutations.current.version,
+      book,
+    });
+    setSaved((current) => {
+      const next = new Map(current);
+      for (const [key, existing] of next)
+        if (existing.id === book.id) next.delete(key);
+      return next.set(book.bookKey, book);
+    });
+  }, []);
+
   const userId = user?.id;
-  // merge, so a save that finished while the library loaded isn't lost
-  const loadLibrary = useCallback(
-    (signal?: AbortSignal) =>
-      getLibrary(signal).then(({ books }) => {
-        if (signal?.aborted) return;
-        setSaved((current) => {
-          const next = new Map(current);
-          for (const book of books) next.set(book.bookKey, book);
-          return next;
-        });
-      }),
-    [],
-  );
+  // Replace reconciled server rows, but preserve local writes that finished
+  // after this request began. A merge alone would retain retired alias rows.
+  const loadLibrary = useCallback(async (signal?: AbortSignal) => {
+    const startedAt = mutations.current.version;
+    const { books } = await getLibrary(signal);
+    if (signal?.aborted) return;
+    setSaved(() => {
+      const next = new Map<string, SavedBook>(
+        books.map((book) => [book.bookKey, book]),
+      );
+      for (const { version, book } of mutations.current.books.values()) {
+        if (version <= startedAt) continue;
+        const serverBook = books.find((row) => row.id === book.id);
+        const currentBook = serverBook
+          ? { ...book, bookKey: serverBook.bookKey }
+          : book;
+        next.set(currentBook.bookKey, currentBook);
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (userId === undefined) return;
@@ -122,14 +149,12 @@ export function useSavedBooks() {
       setError(bookKey, "");
       try {
         const book = await requestSave(bookKey);
-        setSaved((current) =>
-          new Map(current).set(bookKey, {
-            id: book.id,
-            bookKey,
-            readingStatus: "to_be_read",
-            createdAt: book.createdAt,
-          }),
-        );
+        recordSavedBook({
+          id: book.id,
+          bookKey: book.bookKey,
+          readingStatus: book.readingStatus,
+          createdAt: book.createdAt,
+        });
       } catch (err) {
         // already saved elsewhere: pick up that copy instead of an error
         if (err instanceof ApiRequestError && err.status === 409) {
@@ -141,6 +166,7 @@ export function useSavedBooks() {
               fallback: "Could not save this book.",
               byStatus: {
                 401: "Your session has expired. Please log in again.",
+                502: "Could not save this book. Please try again.",
               },
               useServerMessage: true,
             }),
@@ -150,7 +176,7 @@ export function useSavedBooks() {
         setBusy(bookKey, false);
       }
     },
-    [user, loginToFinish, loadLibrary],
+    [user, loginToFinish, loadLibrary, recordSavedBook],
   );
 
   usePendingAction("pendingSave", save);
@@ -163,13 +189,11 @@ export function useSavedBooks() {
     if (!book) return;
     setBusy(bookKey, true);
     setError(bookKey, "");
-    setSaved((current) =>
-      new Map(current).set(bookKey, { ...book, readingStatus }),
-    );
+    recordSavedBook({ ...book, readingStatus });
     try {
       await requestReadingStatus(book.id, readingStatus);
     } catch (err) {
-      setSaved((current) => new Map(current).set(bookKey, book));
+      recordSavedBook(book);
       setError(
         bookKey,
         errorMessage(err, {
@@ -182,7 +206,7 @@ export function useSavedBooks() {
   }
 
   function rememberSavedBook(book: SavedBook) {
-    setSaved((current) => new Map(current).set(book.bookKey, book));
+    recordSavedBook(book);
     setError(book.bookKey, "");
   }
 

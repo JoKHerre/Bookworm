@@ -7,7 +7,8 @@
     "typecheck": "tsc",
     "test": "node --test \"backend_tests/*.test.ts\"",
     "db:push": "node --env-file-if-exists=.env scripts/prepare-collection-ownership.ts && drizzle-kit push",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "db:reconcile-books": "node --env-file-if-exists=.env scripts/reconcile-book-identities.ts"
   },
   "type": "module",
   "dependencies": {

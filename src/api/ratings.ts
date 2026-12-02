@@ -20,6 +20,7 @@ export async function saveRating(
       byStatus: {
         0: "Unable to connect.",
         401: "Please log in to rate books.",
+        502: "Could not save your rating. Please try again.",
       },
       useServerMessage: true,
     });
