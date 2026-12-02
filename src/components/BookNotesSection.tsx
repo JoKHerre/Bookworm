@@ -60,7 +60,7 @@ function NoteCard({
   const isLong = characters.length > 300;
 
   return (
-    <li className="book-note-card" tabIndex={-1} data-note-id={note.id}>
+    <li className="book-note-card" data-note-id={note.id}>
       {editor ?? (
         <>
           <p className="book-note-text" id={textId}>
@@ -150,9 +150,10 @@ function SignedInNotes({
   useEffect(() => () => mutation.current?.abort(), []);
   useLayoutEffect(() => {
     if (focusTarget.current) {
-      const element = section.current?.querySelector<HTMLElement>(
-        focusTarget.current,
-      );
+      const element =
+        focusTarget.current === "section"
+          ? section.current
+          : section.current?.querySelector<HTMLElement>(focusTarget.current);
       if (element) {
         element.focus();
         focusTarget.current = null;
@@ -212,7 +213,7 @@ function SignedInNotes({
             }
           : current,
       );
-      focusTarget.current = `[data-note-id="${saved.id}"]`;
+      focusTarget.current = `[data-note-edit="${saved.id}"]`;
       setActive(null);
       setMessage(editor.kind === "create" ? "Note saved." : "Changes saved.");
     } catch (error) {
@@ -238,8 +239,6 @@ function SignedInNotes({
     )
       return;
     const id = active.id;
-    const index = state.notes.findIndex((note) => note.id === id);
-    const next = state.notes[index + 1] ?? state.notes[index - 1];
     const controller = new AbortController();
     mutation.current = controller;
     setBusy(true);
@@ -255,9 +254,7 @@ function SignedInNotes({
             }
           : current,
       );
-      focusTarget.current = next
-        ? `[data-note-id="${next.id}"]`
-        : "[data-add-note]";
+      focusTarget.current = "section";
       setActive(null);
       setMessage("Note deleted.");
     } catch (error) {
@@ -296,6 +293,7 @@ function SignedInNotes({
     <section
       ref={section}
       className="book-notes"
+      tabIndex={-1}
       aria-label="My Notes"
       aria-busy={state.status === "loading"}
     >
