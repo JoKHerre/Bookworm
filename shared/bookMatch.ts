@@ -113,17 +113,14 @@ function surname(name: string): string {
   return tokens[tokens.length - 1] ?? "";
 }
 
+// a given name matches its initial or a variant spelling that extends it,
+// so "F." and "Herman" match "Frank" and "Hermann" but "Brian" doesn't match "Frank"
 function givenNamesCompatible(row: string, candidate: string): boolean {
   const rowGiven = authorTokens(row).slice(0, -1);
   const candGiven = authorTokens(candidate).slice(0, -1);
   if (rowGiven.length === 0 || candGiven.length === 0) return true;
   return rowGiven.some((r) =>
-    candGiven.some(
-      (c) =>
-        r === c ||
-        (r.length === 1 && c.startsWith(r)) ||
-        (c.length === 1 && r.startsWith(c)),
-    ),
+    candGiven.some((c) => r.startsWith(c) || c.startsWith(r)),
   );
 }
 
