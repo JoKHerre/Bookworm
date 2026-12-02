@@ -9,7 +9,6 @@ import { filterByTags, libraryTags } from "../../shared/tags";
 import SavedBookCard from "../components/SavedBookCard";
 import CollectionsManager from "../components/CollectionsManager";
 import type { LibraryBook } from "../../shared/library";
-import { useAuth } from "../auth/useAuth";
 import { getBookDetails } from "../api/books";
 import { errorMessage } from "../api/client";
 import {
@@ -46,11 +45,6 @@ interface PendingRemoval {
 }
 
 function PersonalLibraryPage() {
-  const { user } = useAuth();
-  return <PersonalLibraryContent key={user?.id ?? "signed-out"} />;
-}
-
-function PersonalLibraryContent() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab =

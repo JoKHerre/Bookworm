@@ -792,7 +792,9 @@ it("COL-08-T-3 refreshes library counts without stale ownership", async () => {
   count = 2;
   nextIsObsolete = true;
   const second = render(ui(1));
-  second.rerender(ui(2));
+  // Logging out leaves the protected route before another account can log in.
+  second.unmount();
+  render(ui(2));
   expect(
     await screen.findByRole("button", { name: "View 2 notes for Dune" }),
   ).toBeInTheDocument();
