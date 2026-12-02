@@ -26,6 +26,7 @@ function renderWithUser(user: AuthContextValue["user"]) {
   const auth: AuthContextValue = {
     user,
     loading: false,
+    sessionExpired: false,
     login: vi.fn(),
     register: vi.fn(),
     logout: vi.fn(),
@@ -40,15 +41,46 @@ function renderWithUser(user: AuthContextValue["user"]) {
 describe("useInterests", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("does not fetch when logged out and surfaces load errors when signed in", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}, 500));
-    vi.stubGlobal("fetch", fetchMock);
+  // loads ["Mystery"]; each PUT waits until the test answers it
+  function stubSlowSaves() {
+    const putResolvers: ((res: Response) => void)[] = [];
+    const putBodies: BookGenre[][] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_input: string, init?: RequestInit) => {
+        if (init?.method === "PUT") {
+          const parsed = JSON.parse(init.body as string) as {
+            genres: BookGenre[];
+          };
+          putBodies.push(parsed.genres);
+          return new Promise<Response>((resolve) => {
+            putResolvers.push(resolve);
+          });
+        }
+        return Promise.resolve(jsonResponse({ genres: ["Mystery"] }));
+      }),
+    );
+    return { putResolvers, putBodies };
+  }
 
-    const { rerender } = render(renderWithUser(null));
+  async function renderLoaded() {
+    render(renderWithUser({ id: 1, email: "a@b.co" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("genres")).toHaveTextContent("Mystery"),
+    );
+  }
+
+  it("does not fetch when logged out", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(renderWithUser(null));
     expect(screen.getByTestId("genres")).toHaveTextContent("null");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
 
-    rerender(renderWithUser({ id: 1, email: "a@b.co" }));
+  it("surfaces load errors when signed in", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 500)));
+    render(renderWithUser({ id: 1, email: "a@b.co" }));
     await waitFor(() =>
       expect(screen.getByTestId("error")).toHaveTextContent(
         "Could not load your genres.",
@@ -57,27 +89,9 @@ describe("useInterests", () => {
     expect(screen.getByTestId("genres")).toHaveTextContent("null");
   });
 
-  it("toggles genres in canonical order, queues saves while in flight, and rolls back on failure", async () => {
-    const putResolvers: ((res: Response) => void)[] = [];
-    const putBodies: BookGenre[][] = [];
-    const fetchMock = vi.fn((_input: string, init?: RequestInit) => {
-      if (init?.method === "PUT") {
-        const parsed = JSON.parse(init.body as string) as {
-          genres: BookGenre[];
-        };
-        putBodies.push(parsed.genres);
-        return new Promise<Response>((resolve) => {
-          putResolvers.push(resolve);
-        });
-      }
-      return Promise.resolve(jsonResponse({ genres: ["Mystery"] }));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(renderWithUser({ id: 1, email: "a@b.co" }));
-    await waitFor(() =>
-      expect(screen.getByTestId("genres")).toHaveTextContent("Mystery"),
-    );
+  it("queues a change made while a save is in flight, in canonical order", async () => {
+    const { putResolvers, putBodies } = stubSlowSaves();
+    await renderLoaded();
 
     // Click Fantasy (starts PUT #1), then Horror while PUT #1 is still in flight (queued)
     await userEvent.click(screen.getByRole("button", { name: "Fantasy" }));
@@ -102,20 +116,22 @@ describe("useInterests", () => {
         "Fantasy,Mystery,Horror",
       ),
     );
+  });
 
-    // Toggle Mystery off, then fail the PUT -> reverts to last confirmed list
+  it("rolls back to the last saved genres when a save fails", async () => {
+    const { putResolvers } = stubSlowSaves();
+    await renderLoaded();
+
     await userEvent.click(screen.getByRole("button", { name: "Mystery" }));
-    expect(screen.getByTestId("genres")).toHaveTextContent("Fantasy,Horror");
-    putResolvers[2]?.(jsonResponse({}, 500));
+    expect(screen.getByTestId("genres")).toHaveTextContent("");
+    putResolvers[0]?.(jsonResponse({}, 500));
 
     await waitFor(() =>
       expect(screen.getByTestId("error")).toHaveTextContent(
         "Could not save your genres.",
       ),
     );
-    expect(screen.getByTestId("genres")).toHaveTextContent(
-      "Fantasy,Mystery,Horror",
-    );
+    expect(screen.getByTestId("genres")).toHaveTextContent("Mystery");
   });
 
   it("ignores stale responses after switching users or logging out", async () => {

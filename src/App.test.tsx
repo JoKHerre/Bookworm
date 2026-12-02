@@ -1,8 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router";
+import { screen } from "@testing-library/react";
+import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { AuthContext, type AuthContextValue } from "./auth/useAuth";
 import { renderWithProviders } from "./test/renderWithProviders";
 
 let shouldThrowInSearch = false;
@@ -111,51 +110,24 @@ describe("App routes", () => {
   });
 
   it("shows a loading status while auth is initializing", () => {
-    const auth: AuthContextValue = {
-      user: null,
-      loading: true,
-      login: vi.fn(),
-      register: vi.fn(),
-      logout: vi.fn(),
-    };
-    render(
-      <MemoryRouter initialEntries={["/search"]}>
-        <AuthContext value={auth}>
-          <App />
-        </AuthContext>
-      </MemoryRouter>,
-    );
+    renderWithProviders(<App />, { route: "/search", loading: true });
     expect(screen.getByRole("status")).toHaveTextContent("Loading…");
   });
 
   it("RedirectIfAuthed restores the original destination, query string, and state", () => {
-    const auth: AuthContextValue = {
+    renderWithProviders(<App />, {
       user: { id: 1, email: "a@b.co" },
-      loading: false,
-      login: vi.fn(),
-      register: vi.fn(),
-      logout: vi.fn(),
-    };
-    render(
-      <MemoryRouter
-        initialEntries={[
-          {
-            pathname: "/login",
-            state: {
-              from: {
-                pathname: "/search",
-                search: "?q=dune",
-                state: { pendingSave: "/works/OL1W" },
-              },
-            },
+      route: {
+        pathname: "/login",
+        state: {
+          from: {
+            pathname: "/search",
+            search: "?q=dune",
+            state: { pendingSave: "/works/OL1W" },
           },
-        ]}
-      >
-        <AuthContext value={auth}>
-          <App />
-        </AuthContext>
-      </MemoryRouter>,
-    );
+        },
+      },
+    });
 
     expect(screen.getByTestId("search-location")).toHaveTextContent(
       "/search?q=dune",

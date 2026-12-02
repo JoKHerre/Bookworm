@@ -54,6 +54,7 @@ function renderWithUser(
   const auth: AuthContextValue = {
     user,
     loading: false,
+    sessionExpired: false,
     login: vi.fn(),
     register: vi.fn(),
     logout: vi.fn(),
@@ -168,9 +169,8 @@ describe("useSavedBooks", () => {
     expect(screen.getByTestId("error")).toHaveTextContent("");
   });
 
-  it("merges a save with a slow initial library load and redirects logged-out saves to login", async () => {
-    // Logged-out save navigates to /login with pendingSave state
-    const { unmount } = render(renderWithUser(null, ["/books/OL1W?tab=1"]));
+  it("sends a logged-out save to login with the save pending", async () => {
+    render(renderWithUser(null, ["/books/OL1W?tab=1"]));
     await userEvent.click(screen.getByRole("button", { name: "Save OL1W" }));
     const loginState = JSON.parse(
       screen.getByTestId("login-state").textContent ?? "{}",
@@ -184,9 +184,9 @@ describe("useSavedBooks", () => {
     expect(loginState.from?.pathname).toBe("/books/OL1W");
     expect(loginState.from?.search).toBe("?tab=1");
     expect(loginState.from?.state?.pendingSave).toBe("/works/OL1W");
-    unmount();
+  });
 
-    // Signed-in save completing before initial GET /api/library resolves is preserved
+  it("keeps a save that finishes before the initial library load", async () => {
     let resolveLibrary!: (res: Response) => void;
     vi.stubGlobal(
       "fetch",

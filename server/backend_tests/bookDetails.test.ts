@@ -40,7 +40,8 @@ afterEach(() => {
   clearOpenLibraryCache();
 });
 
-test("GET /api/books/details resolves up to 5 authors, survives one author failure, filters covers, and caches work + authors", async () => {
+// Dune with six authors, where OL2A fails to load
+function stubSixAuthorWork() {
   stubOpenLibrary((url) => {
     if (url.pathname === "/works/OL1W.json") {
       return jsonResponse({
@@ -69,12 +70,16 @@ test("GET /api/books/details resolves up to 5 authors, survives one author failu
     }
     throw new Error(`Unexpected path: ${url.pathname}`);
   });
+}
 
-  const first = await originalFetch(
-    `${baseUrl}/api/books/details?key=/works/OL1W`,
-  );
-  assert.equal(first.status, 200);
-  const body = (await first.json()) as Record<string, unknown>;
+const getDune = () =>
+  originalFetch(`${baseUrl}/api/books/details?key=/works/OL1W`);
+
+test("GET /api/books/details returns the work with positive covers and tags", async () => {
+  stubSixAuthorWork();
+  const response = await getDune();
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
   assert.deepEqual(body, {
     key: "/works/OL1W",
     title: "Dune",
@@ -85,17 +90,24 @@ test("GET /api/books/details resolves up to 5 authors, survives one author failu
     subjects: ["Science fiction", "Dune (Imaginary place)"],
     tags: ["science fiction", "dune (imaginary place)"],
   });
+});
+
+test("GET /api/books/details looks up at most 5 authors and skips one that fails", async () => {
+  stubSixAuthorWork();
+  const body = (await (await getDune()).json()) as { authors: string[] };
+  assert.equal(body.authors.includes("Author OL2A"), false);
   // 1 work + 5 authors (OL6A capped out)
   assert.equal(upstreamRequests.length, 6);
   assert.equal(
     upstreamRequests.some((u) => u.pathname === "/authors/OL6A.json"),
     false,
   );
+});
 
-  // Second request reuses cached work + 4 cached authors, only retrying failed OL2A
-  const second = await originalFetch(
-    `${baseUrl}/api/books/details?key=/works/OL1W`,
-  );
+test("GET /api/books/details caches the work and authors but retries a failed author", async () => {
+  stubSixAuthorWork();
+  await getDune();
+  const second = await getDune();
   assert.equal(second.status, 200);
   assert.equal(upstreamRequests.length, 7);
   assert.equal(upstreamRequests[6]?.pathname, "/authors/OL2A.json");

@@ -19,7 +19,7 @@ describe("api/auth", () => {
     await expect(getCurrentUser()).resolves.toBeNull();
   });
 
-  it("login and register send credentials and surface server, network, or fallback errors", async () => {
+  it("login sends the credentials and returns the user", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(jsonResponse({ id: 2, email: "a@b.co" }));
@@ -33,7 +33,9 @@ describe("api/auth", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: "a@b.co", password: "password123" }),
     });
+  });
 
+  it("login shows the server's message for rejected credentials", async () => {
     vi.stubGlobal(
       "fetch",
       vi
@@ -45,16 +47,19 @@ describe("api/auth", () => {
     await expect(login({ email: "a@b.co", password: "wrong" })).rejects.toThrow(
       "Incorrect email or password",
     );
+  });
 
+  it("login and register name the action when the server gives no message", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 500)));
     await expect(
       login({ email: "a@b.co", password: "password123" }),
     ).rejects.toThrow("Could not log in.");
-
     await expect(
       register({ email: "a@b.co", password: "password123" }),
     ).rejects.toThrow("Could not sign up.");
+  });
 
+  it("register reports a network failure", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
     await expect(
       register({ email: "a@b.co", password: "password123" }),

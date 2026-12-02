@@ -16,6 +16,7 @@ const [
   { createApp },
   { clearOpenLibraryCache },
   { recommendationsResponse },
+  { MAX_CONCURRENT_GENRE_REQUESTS },
 ] = await Promise.all([
   import("../src/db/index.ts"),
   import("../src/db/schema.ts"),
@@ -23,6 +24,7 @@ const [
   import("../src/app.ts"),
   import("../src/services/openLibrary.ts"),
   import("../../shared/books.ts"),
+  import("../src/routes/recommendations.ts"),
 ]);
 
 type Genre = typeof userGenres.$inferInsert.genre;
@@ -267,45 +269,40 @@ test("DIS-01-T-2 requires login", async () => {
   assert.equal(upstreamRequests.length, 0);
 });
 
-test("limits concurrent genre lookups to 4 workers when a user has more than 4 genres", async () => {
-  const { token } = await createSignedInUser([
+test("limits concurrent genre lookups when a user likes many genres", async () => {
+  const genres = [
     "Fantasy",
     "Mystery",
     "Horror",
     "Poetry",
     "Romance",
     "Thriller",
-  ]);
+  ] as const;
+  assert.ok(genres.length > MAX_CONCURRENT_GENRE_REQUESTS);
+  const { token } = await createSignedInUser([...genres]);
   clearOpenLibraryCache();
   let inFlight = 0;
   let maxInFlight = 0;
   let started = 0;
-  const releases: (() => void)[] = [];
 
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
     const id = ++started;
+    // every worker that is allowed to start does so before this resolves
+    await new Promise((resolve) => setImmediate(resolve));
+    inFlight -= 1;
     const subject =
       /^subject:"(.*)"$/.exec(url.searchParams.get("q") ?? "")?.[1] ?? "";
-    if (id <= 4) {
-      await new Promise<void>((resolve) => {
-        releases.push(resolve);
-        if (releases.length === 4) {
-          for (const release of releases) release();
-        }
-      });
-    }
-    inFlight -= 1;
     return json({
       docs: [{ key: `/works/OL${id}W`, title: `${subject} pick` }],
     });
   };
 
   const titles = await recommendedTitles(token);
-  assert.equal(maxInFlight, 4);
-  assert.equal(titles.length, 6);
+  assert.equal(maxInFlight, MAX_CONCURRENT_GENRE_REQUESTS);
+  assert.equal(titles.length, genres.length);
 });
 
 test("aborts upstream genre fetches when the client disconnects", async () => {

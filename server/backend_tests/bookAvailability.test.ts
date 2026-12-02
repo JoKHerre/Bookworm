@@ -69,7 +69,9 @@ afterEach(() => {
   clearBookAvailabilityCache();
 });
 
-test("checkBookAvailability prioritizes physical, then other, then ebook ISBNs and caches matched results", async () => {
+// one ebook, one unknown-format and one paperback edition; only the
+// unknown-format ISBN matches in the catalog
+function stubMixedEditions() {
   const triedIsbns: string[] = [];
   let editionRequests = 0;
 
@@ -118,22 +120,28 @@ test("checkBookAvailability prioritizes physical, then other, then ebook ISBNs a
     }
     throw new Error(`Unexpected URL: ${url.toString()}`);
   };
+  return { triedIsbns, editionRequests: () => editionRequests };
+}
 
-  const first = await checkBookAvailability("/works/OL1W");
-  assert.equal(first.status, "matched");
-  assert.equal(first.availability.bibid, "101");
+test("checkBookAvailability tries physical, then other, then ebook ISBNs", async () => {
+  const { triedIsbns } = stubMixedEditions();
+  const result = await checkBookAvailability("/works/OL1W");
+  assert.equal(result.status, "matched");
+  assert.equal(result.availability.bibid, "101");
   // Physical ISBN-13, physical ISBN-10, then other ISBN-13 (which matched; ebook not tried)
   assert.deepEqual(triedIsbns, [
     "9780000000011",
     "0441172717",
     "9780000000002",
   ]);
-  assert.equal(editionRequests, 1);
+});
 
-  // Cached on second call
+test("checkBookAvailability caches matched results", async () => {
+  const { triedIsbns, editionRequests } = stubMixedEditions();
+  const first = await checkBookAvailability("/works/OL1W");
   const second = await checkBookAvailability("/works/OL1W");
   assert.deepEqual(second, first);
-  assert.equal(editionRequests, 1);
+  assert.equal(editionRequests(), 1);
   assert.equal(triedIsbns.length, 3);
 });
 

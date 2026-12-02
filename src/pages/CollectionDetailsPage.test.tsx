@@ -189,6 +189,39 @@ describe("CollectionDetailsPage", () => {
       screen.getByRole("link", { name: /Back to My Library/ }),
     ).toHaveAttribute("href", "/personal-library?tab=collections");
   });
+  it("shows cards before their book details finish loading", async () => {
+    let finishDune!: () => void;
+    vi.mocked(getBookDetails).mockImplementation((key) =>
+      key === "/works/OL1W"
+        ? new Promise((resolve) => {
+            finishDune = () => resolve(DETAILS[0]!);
+          })
+        : Promise.resolve(DETAILS[1]!),
+    );
+    renderPage();
+    expect(await screen.findByText("Emma")).toBeInTheDocument();
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByText("Dune")).not.toBeInTheDocument();
+
+    act(() => finishDune());
+    expect(await screen.findByText("Dune")).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  });
+  it("names a book removed before its details load as this book", async () => {
+    vi.mocked(getBookDetails).mockImplementation((key) =>
+      key === "/works/OL1W"
+        ? new Promise(() => {})
+        : Promise.resolve(DETAILS[1]!),
+    );
+    renderPage();
+    await screen.findByText("Emma");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Loading… from collection" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Removed “this book” from “Summer Reading”. It remains in My Library.",
+    );
+  });
   it("opens an empty collection without requesting book metadata", async () => {
     stubApi([]);
     renderPage();

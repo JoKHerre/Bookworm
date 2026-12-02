@@ -265,8 +265,7 @@ test("checkIsbnAvailability allows empty branches for ebooks and zero-copy items
   assert.deepEqual(zeroCopies?.branches, {});
 });
 
-test("checkIsbnAvailability rejects forbidden branch keys, off-origin redirects, and broken pages", async () => {
-  // Forbidden branch key (__proto__)
+test("checkIsbnAvailability rejects a forbidden branch name", async () => {
   stubCatalog((url) => {
     if (url.pathname.endsWith("/searchresults.aspx")) {
       return htmlResponse(
@@ -285,8 +284,9 @@ test("checkIsbnAvailability rejects forbidden branch keys, off-origin redirects,
     checkIsbnAvailability("9780441172719"),
     /Unrecognized library catalog branch availability/,
   );
+});
 
-  // Off-origin redirect
+test("checkIsbnAvailability rejects an off-origin redirect", async () => {
   stubCatalog(() =>
     htmlResponse(
       "<html></html>",
@@ -297,8 +297,9 @@ test("checkIsbnAvailability rejects forbidden branch keys, off-origin redirects,
     checkIsbnAvailability("9780441172719"),
     /Unexpected library catalog redirect/,
   );
+});
 
-  // Physical item with copies but no availability drawer
+test("checkIsbnAvailability rejects a physical item without holdings", async () => {
   stubCatalog(() =>
     htmlResponse(
       titlePageHtml({ format: "Book", total: "2", hasDrawer: false }),
@@ -309,8 +310,9 @@ test("checkIsbnAvailability rejects forbidden branch keys, off-origin redirects,
     checkIsbnAvailability("9780441172719"),
     /Unrecognized library catalog holdings information/,
   );
+});
 
-  // Unrecognized search page HTML
+test("checkIsbnAvailability rejects an unrecognized search page", async () => {
   stubCatalog((url) =>
     htmlResponse("<html><body>Error</body></html>", url.toString()),
   );
@@ -318,20 +320,23 @@ test("checkIsbnAvailability rejects forbidden branch keys, off-origin redirects,
     checkIsbnAvailability("9780441172719"),
     /Unrecognized library catalog search page/,
   );
+});
 
-  // Non-OK status
+test("checkIsbnAvailability rejects a non-OK catalog response", async () => {
   stubCatalog((url) => htmlResponse("down", url.toString(), 503));
   await assert.rejects(checkIsbnAvailability("9780441172719"), /HTTP 503/);
 });
 
 // ---------- searchLibraryByTitle & GET /api/books/library-search ----------
 
-test("searchLibraryByTitle rejects blank titles and handles direct title redirects and zero hits", async () => {
+test("searchLibraryByTitle rejects a blank title", async () => {
   await assert.rejects(
     searchLibraryByTitle("   ", "book"),
     /Provide a title to search/,
   );
+});
 
+test("searchLibraryByTitle reads a direct title page redirect", async () => {
   stubCatalog(() =>
     htmlResponse(
       titlePageHtml({
@@ -351,7 +356,9 @@ test("searchLibraryByTitle rejects blank titles and handles direct title redirec
     },
   ]);
   assert.equal(upstreamRequests[0]?.url.searchParams.get("limit"), "TOM=ebk");
+});
 
+test("searchLibraryByTitle returns no results for zero hits", async () => {
   stubCatalog((url) =>
     htmlResponse(searchShellHtml("No titles found (0 hits)"), url.toString()),
   );

@@ -13,6 +13,7 @@ function renderStart(
   const auth: AuthContextValue = {
     user,
     loading: false,
+    sessionExpired: false,
     login: vi.fn(),
     register: vi.fn(),
     logout: vi.fn(),
@@ -100,58 +101,70 @@ describe("SearchStart", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("retries failed recommendations on Try again and clears stale recommendations across users", async () => {
-    let recCalls = 0;
-    let activeUser = 1;
+  const USER_1_PICK = {
+    key: "/works/OL10W",
+    title: "User 1 Pick",
+    author_name: ["Author One"],
+  };
+
+  // user 1 likes Fantasy, user 2 likes Mystery; `recommendations` answers
+  // each recommendations request in turn
+  function stubStartApi(
+    activeUser: () => number,
+    recommendations: () => Response | Promise<Response>,
+  ) {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
         if (input === "/api/interests") {
           return jsonResponse({
-            genres: activeUser === 1 ? ["Fantasy"] : ["Mystery"],
+            genres: activeUser() === 1 ? ["Fantasy"] : ["Mystery"],
           });
         }
-        if (input === "/api/recommendations") {
-          recCalls += 1;
-          if (recCalls === 1) {
-            return jsonResponse({ error: "Upstream error" }, 502);
-          }
-          if (activeUser === 1) {
-            return jsonResponse({
-              books: [
-                {
-                  key: "/works/OL10W",
-                  title: "User 1 Pick",
-                  author_name: ["Author One"],
-                },
-              ],
-            });
-          }
-          return new Promise<Response>(() => {});
-        }
+        if (input === "/api/recommendations") return recommendations();
         return jsonResponse({});
       }),
     );
+  }
 
-    const onOpenBook = vi.fn();
-    const { rerender } = render(
-      renderStart({ onOpenBook }, { id: 1, email: "a@b.co" }),
+  it("retries failed recommendations on Try again", async () => {
+    let recCalls = 0;
+    stubStartApi(
+      () => 1,
+      () =>
+        ++recCalls === 1
+          ? jsonResponse({ error: "Upstream error" }, 502)
+          : jsonResponse({ books: [USER_1_PICK] }),
     );
+    const onOpenBook = vi.fn();
+    render(renderStart({ onOpenBook }, { id: 1, email: "a@b.co" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not load recommendations.",
     );
-
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    const pick = await screen.findByRole("button", { name: /User 1 Pick/ });
-    await userEvent.click(pick);
-    expect(onOpenBook).toHaveBeenCalledWith("/works/OL10W", {
-      key: "/works/OL10W",
-      title: "User 1 Pick",
-      author_name: ["Author One"],
-    });
 
-    // Switch to user 2 while user 2's recommendations are still loading
+    await userEvent.click(
+      await screen.findByRole("button", { name: /User 1 Pick/ }),
+    );
+    expect(onOpenBook).toHaveBeenCalledWith("/works/OL10W", USER_1_PICK);
+  });
+
+  it("clears one user's recommendations while the next user's load", async () => {
+    let activeUser = 1;
+    stubStartApi(
+      () => activeUser,
+      () =>
+        activeUser === 1
+          ? jsonResponse({ books: [USER_1_PICK] })
+          : new Promise<Response>(() => {}),
+    );
+    const onOpenBook = vi.fn();
+    const { rerender } = render(
+      renderStart({ onOpenBook }, { id: 1, email: "a@b.co" }),
+    );
+    await screen.findByRole("button", { name: /User 1 Pick/ });
+
     activeUser = 2;
     rerender(renderStart({ onOpenBook }, { id: 2, email: "b@b.co" }));
 

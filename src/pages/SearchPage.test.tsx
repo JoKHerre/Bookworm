@@ -220,6 +220,17 @@ describe("SearchPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("closes the genre filter on Escape", async () => {
+    renderSearch("/search?q=dune");
+    await screen.findByText("Showing 2 of 2 results");
+    const genres = screen.getByText("Genres").closest("details")!;
+
+    await userEvent.click(screen.getByText("Genres"));
+    expect(genres).toHaveAttribute("open");
+    await userEvent.keyboard("{Escape}");
+    expect(genres).not.toHaveAttribute("open");
+  });
+
   it("REF-01-T-2 search page restores filters from the URL", async () => {
     renderSearch(
       "/search?q=dune&genre=Fantasy&genre=Unknown&language=French&year=1800",
@@ -383,6 +394,52 @@ describe("SearchPage", () => {
       expect(
         screen.getByRole("button", { name: "Show more" }),
       ).toBeInTheDocument();
+    });
+
+    it("loads one next page at a time", async () => {
+      let finishPage!: () => void;
+      vi.mocked(searchBooks)
+        .mockResolvedValueOnce({ books: [DUNE], total: 3 })
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishPage = () => resolve({ books: [EMMA], total: 3 });
+            }),
+        );
+      renderSearch("/search?q=dune");
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Show more" }),
+      );
+      const loading = screen.getByRole("button", { name: "Loading..." });
+      expect(loading).toBeDisabled();
+      await userEvent.click(loading);
+      expect(searchBooks).toHaveBeenCalledTimes(2);
+
+      act(() => finishPage());
+      expect(
+        await screen.findByText("Showing 2 of 3 results"),
+      ).toBeInTheDocument();
+    });
+
+    it("clears the URL, filters and results for an empty search", async () => {
+      renderSearchWithUrl("/search?q=dune&language=French&page=2");
+      await screen.findByText(/Showing \d of \d results/);
+
+      await userEvent.clear(searchBox());
+      await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+      expect(await screen.findByText("Search URL")).toBeInTheDocument();
+      expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+    });
+
+    it("drops extra pages when the same search runs again", async () => {
+      renderSearchWithUrl("/search?q=dune&page=2");
+      await screen.findByText(/Showing \d of \d results/);
+
+      await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+      expect(await screen.findByText("Search URL ?q=dune")).toBeInTheDocument();
     });
 
     it("starts over for a new search", async () => {
