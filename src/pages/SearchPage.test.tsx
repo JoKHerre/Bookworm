@@ -1172,4 +1172,42 @@ describe("SearchPage", () => {
       expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     });
   });
+
+  describe("filter accessibility and warning empty states", () => {
+    it("restores focus to the filter summary when Escape closes an open dropdown", async () => {
+      vi.mocked(searchBooks).mockResolvedValue({ books: [DUNE], total: 1 });
+      renderSearch("/search?q=dune");
+      await screen.findByText("Dune");
+
+      const summary = screen.getByText("Genres");
+      await userEvent.click(summary);
+      const checkbox = screen.getByRole("checkbox", { name: "Fantasy" });
+      checkbox.focus();
+      expect(checkbox).toHaveFocus();
+
+      await userEvent.keyboard("{Escape}");
+      expect(summary.closest("details")).not.toHaveAttribute("open");
+      expect(summary).toHaveFocus();
+    });
+
+    it("offers Search without filters when warning exclusions hide every result", async () => {
+      vi.mocked(searchBooks)
+        .mockResolvedValueOnce({
+          books: [],
+          total: 20,
+          hasMore: true,
+          totalIsExact: false,
+        })
+        .mockResolvedValueOnce({ books: [DUNE], total: 1 });
+      renderSearch("/search?q=dune&excludeWarning=rape");
+
+      expect(
+        await screen.findByText("No books to show from the pages checked."),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Search without filters" }),
+      );
+      expect(await screen.findByText("Dune")).toBeInTheDocument();
+    });
+  });
 });

@@ -48,6 +48,7 @@ export default function NoteForm({
   const [submitted, setSubmitted] = useState(false);
   const id = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const referenceInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     textarea.current?.focus();
   }, []);
@@ -76,6 +77,7 @@ export default function NoteForm({
     setSubmitted(true);
     if (!parsed.success) {
       if (contentError) textarea.current?.focus();
+      else if (referenceError) referenceInput.current?.focus();
       return;
     }
     onSave(parsed.data.content, parsed.data.reference ?? null);
@@ -112,6 +114,7 @@ export default function NoteForm({
       )}
       <label htmlFor={`${id}-reference`}>Page or chapter (optional)</label>
       <input
+        ref={referenceInput}
         id={`${id}-reference`}
         value={reference}
         onChange={(event) => setReference(event.target.value)}

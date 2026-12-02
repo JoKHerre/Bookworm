@@ -180,7 +180,13 @@ function SearchPage() {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       const dropdowns = filtersRef.current?.querySelectorAll("details") ?? [];
-      for (const dropdown of dropdowns) dropdown.open = false;
+      const active = document.activeElement;
+      for (const dropdown of dropdowns) {
+        if (!dropdown.open) continue;
+        const hadFocus = active instanceof Node && dropdown.contains(active);
+        dropdown.open = false;
+        if (hadFocus) dropdown.querySelector("summary")?.focus();
+      }
     }
 
     document.addEventListener("pointerdown", handleClickOutside);
@@ -668,9 +674,14 @@ function SearchPage() {
         searched &&
         !totalIsExact &&
         visibleBooks.length === 0 && (
-          <p className="search-message" role="status">
-            No books to show from the pages checked.
-          </p>
+          <div className="search-message" role="status">
+            <p>No books to show from the pages checked.</p>
+            {hasActiveFilters && (
+              <button type="button" onClick={resetFilters}>
+                Search without filters
+              </button>
+            )}
+          </div>
         )}
 
       {!visibleLoading && !visibleError && visibleBooks.length > 0 && (

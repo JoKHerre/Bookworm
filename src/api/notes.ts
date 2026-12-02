@@ -5,15 +5,19 @@ export async function getNotes(
   bookKey: string,
   signal?: AbortSignal,
 ): Promise<BookNoteResponse[]> {
+  let data: Partial<BookNotesResponse> | null;
   try {
-    const data = await apiRequest<BookNotesResponse>(
+    data = await apiRequest<Partial<BookNotesResponse> | null>(
       `/api/notes?${new URLSearchParams({ bookKey })}`,
       { signal },
     );
-    return data.notes;
   } catch (error) {
     throw userError(error, { fallback: "Could not load your notes." });
   }
+  if (!data || !Array.isArray(data.notes)) {
+    throw new Error("Could not load your notes.");
+  }
+  return data.notes;
 }
 
 const missingNote =
