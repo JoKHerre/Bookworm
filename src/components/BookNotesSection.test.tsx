@@ -1,14 +1,19 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { BookNoteResponse } from "../../shared/notes";
-import { getNotes } from "../api/notes";
+import { createNote, deleteNote, getNotes, updateNote } from "../api/notes";
 import { AuthContext, type AuthContextValue } from "../auth/useAuth";
 import { AuthProvider } from "../auth/AuthContext";
 import { jsonResponse } from "../test/renderWithProviders";
 import BookNotesSection from "./BookNotesSection";
 
-vi.mock("../api/notes", () => ({ getNotes: vi.fn() }));
+vi.mock("../api/notes", () => ({
+  getNotes: vi.fn(),
+  createNote: vi.fn(),
+  updateNote: vi.fn(),
+  deleteNote: vi.fn(),
+}));
 const USER = { id: 1, email: "first@example.test" };
 const OTHER = { id: 2, email: "other@example.test" };
 const KEY = "/works/OL1W";
@@ -52,6 +57,9 @@ function view(
 beforeEach(() => {
   vi.mocked(getNotes).mockReset().mockResolvedValue([]);
   onLogin.mockReset();
+  vi.mocked(createNote).mockReset();
+  vi.mocked(updateNote).mockReset();
+  vi.mocked(deleteNote).mockReset();
 });
 
 it("COL-08-T-4 waits for authentication and offers login", async () => {
@@ -101,9 +109,7 @@ it("COL-08-T-4 shows private loading, empty, and saved-note states", async () =>
     "/works/OL2W",
     expect.any(AbortSignal),
   );
-  expect(
-    screen.queryByRole("button", { name: /add|edit|delete/i }),
-  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add note" })).toBeEnabled();
 });
 
 it("COL-08-T-4 preserves note text, references, and update dates", async () => {
@@ -145,7 +151,9 @@ it("COL-08-T-4 expands long notes independently without refetching", async () =>
   render(view());
   const cards = await screen.findAllByRole("listitem");
   expect(cards[0]!.querySelector(".book-note-text")!.textContent).toBe(exact);
-  expect(within(cards[0]!).queryByRole("button")).not.toBeInTheDocument();
+  expect(
+    within(cards[0]!).queryByRole("button", { name: /Show more/ }),
+  ).not.toBeInTheDocument();
   const button = within(cards[1]!).getByRole("button", {
     name: "Show more of note 2",
   });
@@ -154,15 +162,17 @@ it("COL-08-T-4 expands long notes independently without refetching", async () =>
     document.getElementById(button.getAttribute("aria-controls")!)!.textContent,
   ).toBe(`${exact}…`);
   const user = userEvent.setup();
-  await user.tab();
+  await user.tab(); // Add note
+  await user.tab(); // Edit the short note
+  await user.tab(); // Delete the short note
+  await user.tab(); // Expand the next note
   expect(button).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(button).toHaveAttribute("aria-expanded", "true");
   expect(cards[1]!.querySelector(".book-note-text")!.textContent).toBe(long);
-  expect(within(cards[2]!).getByRole("button")).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
+  expect(
+    within(cards[2]!).getByRole("button", { name: "Show more of note 3" }),
+  ).toHaveAttribute("aria-expanded", "false");
   await user.keyboard("{Enter}");
   expect(button).toHaveAttribute("aria-expanded", "false");
   expect(cards[1]!.querySelector(".book-note-text")!.textContent).toBe(
@@ -292,3 +302,342 @@ it("COL-08-T-4 clears notes through existing 401 session handling", async () => 
     screen.queryByText("No notes yet for this book."),
   ).not.toBeInTheDocument();
 });
+
+function pendingMutation<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function openNewNote() {
+  render(view());
+  await screen.findByText("No notes yet for this book.");
+  await userEvent.click(screen.getByRole("button", { name: "Add note" }));
+  return screen.getByRole("textbox", { name: "Note" });
+}
+
+it("COL-08-T-3 opens forms only for authenticated loaded notes", async () => {
+  const pending = deferred();
+  vi.mocked(getNotes).mockReturnValueOnce(pending.promise);
+  const { rerender } = render(view());
+  expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled();
+  await act(async () => pending.reject(new Error("down")));
+  expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled();
+  rerender(view(KEY, null));
+  expect(
+    screen.queryByRole("button", { name: "Add note" }),
+  ).not.toBeInTheDocument();
+  const full = "x".repeat(301);
+  vi.mocked(getNotes).mockResolvedValueOnce([
+    { ...note(1, full), reference: "Page 7" },
+    note(2),
+  ]);
+  rerender(view());
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Edit note 1" }),
+  );
+  expect(screen.getByRole("textbox", { name: "Note" })).toHaveValue(full);
+  expect(screen.getByRole("textbox", { name: "Note" })).toHaveFocus();
+  expect(
+    screen.getByRole("textbox", { name: "Page or chapter (optional)" }),
+  ).toHaveValue("Page 7");
+  expect(screen.getByText("301 / 10,000")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Add note" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Edit note 2" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "Edit note 1" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Add note" })).toBeEnabled();
+  expect(updateNote).not.toHaveBeenCalled();
+});
+
+it("COL-08-T-3 validates and cancels drafts with live code-point counters", async () => {
+  const textarea = await openNewNote();
+  expect(
+    screen.queryByRole("button", { name: "Add note" }),
+  ).not.toBeInTheDocument();
+  const reference = screen.getByRole("textbox", {
+    name: "Page or chapter (optional)",
+  });
+  expect(textarea).toHaveFocus();
+  expect(screen.getByText("0 / 10,000")).toBeInTheDocument();
+  expect(screen.getByText("0 / 100")).toBeInTheDocument();
+  expect(screen.queryByText("Enter a note.")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+  expect(textarea).toHaveAccessibleDescription(/Enter a note/);
+  const user = userEvent.setup();
+  await user.click(textarea);
+  await user.paste("😀".repeat(10001));
+  expect(textarea).toHaveValue("😀".repeat(10001));
+  expect(screen.getByText("10,001 / 10,000")).toHaveClass("note-counter--over");
+  await user.click(reference);
+  await user.paste("😀".repeat(101));
+  expect(reference).toHaveValue("😀".repeat(101));
+  expect(screen.getByText("101 / 100")).toHaveClass("note-counter--over");
+  await user.click(screen.getByRole("button", { name: "Save note" }));
+  expect(
+    screen.getByText("Your note exceeds the character limit."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Your reference exceeds the character limit."),
+  ).toBeInTheDocument();
+  fireEvent.change(reference, { target: { value: " ".repeat(101) } });
+  expect(
+    screen.getByText("Your reference exceeds the character limit."),
+  ).toBeInTheDocument();
+  expect(createNote).not.toHaveBeenCalled();
+  fireEvent.change(textarea, { target: { value: "😀".repeat(10000) } });
+  fireEvent.change(reference, { target: { value: "😀".repeat(100) } });
+  expect(screen.getByText("10,000 / 10,000")).not.toHaveClass(
+    "note-counter--over",
+  );
+  expect(screen.getByText("100 / 100")).not.toHaveClass("note-counter--over");
+  fireEvent.change(textarea, { target: { value: "bad\0text" } });
+  await user.click(screen.getByRole("button", { name: "Save note" }));
+  expect(
+    screen.getByText("Your note contains unsupported characters."),
+  ).toBeInTheDocument();
+  fireEvent.change(textarea, { target: { value: "Valid thought" } });
+  fireEvent.change(reference, { target: { value: "bad\0reference" } });
+  expect(reference).toHaveAccessibleDescription(
+    /Your reference contains unsupported characters/,
+  );
+  await user.clear(textarea);
+  expect(screen.getByText("0 / 10,000")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
+  expect(createNote).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Add note" }));
+  expect(screen.getByRole("textbox", { name: "Note" })).toHaveValue("");
+});
+
+it("COL-08-T-3 creates and edits saved cards without reloading", async () => {
+  const saved = note(42, "  Written thought\nSecond line  ");
+  vi.mocked(createNote).mockResolvedValueOnce(saved);
+  const textarea = await openNewNote();
+  fireEvent.change(textarea, { target: { value: saved.content } });
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Page or chapter (optional)" }),
+    { target: { value: " \t " } },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+  expect(await screen.findByText("Note saved.")).toBeInTheDocument();
+  expect(createNote).toHaveBeenCalledExactlyOnceWith(
+    KEY,
+    saved.content,
+    null,
+    expect.any(AbortSignal),
+  );
+  expect(screen.getByRole("button", { name: "Edit note 42" })).toHaveFocus();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  const updated = {
+    ...saved,
+    content: "Revised",
+    reference: " Page 9 ",
+    updatedAt: "2026-03-03T12:00:00.000Z",
+  };
+  vi.mocked(updateNote).mockResolvedValueOnce(updated);
+  await userEvent.click(screen.getByRole("button", { name: "Edit note 42" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Note" }), {
+    target: { value: "Revised" },
+  });
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Page or chapter (optional)" }),
+    { target: { value: " Page 9 " } },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Changes saved.")).toBeInTheDocument();
+  expect(updateNote).toHaveBeenCalledExactlyOnceWith(
+    42,
+    { content: "Revised", reference: " Page 9 " },
+    expect.any(AbortSignal),
+  );
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.getByText("Revised")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Edit note 42" })).toHaveFocus();
+  expect(screen.getByRole("listitem").querySelector("time")).toHaveAttribute(
+    "datetime",
+    updated.updatedAt,
+  );
+  expect(getNotes).toHaveBeenCalledTimes(1);
+});
+
+it("COL-08-T-3 retains drafts on failures and prevents duplicate saves", async () => {
+  const pending = pendingMutation<BookNoteResponse>();
+  vi.mocked(createNote)
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(note(1, "Draft"));
+  const textarea = await openNewNote();
+  fireEvent.change(textarea, { target: { value: "Draft" } });
+  const form = screen.getByRole("form", { name: "New note" });
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  expect(createNote).toHaveBeenCalledTimes(1);
+  expect(textarea).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+  await act(async () =>
+    pending.reject(new Error("Could not save your note. Please try again.")),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Could not save your note.",
+  );
+  expect(textarea).toHaveValue("Draft");
+  expect(textarea).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+  expect(await screen.findByText("Note saved.")).toBeInTheDocument();
+  expect(createNote).toHaveBeenCalledTimes(2);
+});
+
+it("COL-08-T-3 confirms deletion and preserves notes on failures", async () => {
+  vi.mocked(getNotes).mockResolvedValueOnce([note(1), note(2)]);
+  render(view());
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Delete note 1" }),
+  );
+  expect(deleteNote).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "Delete note 1" })).toHaveFocus();
+  const pending = pendingMutation<void>();
+  vi.mocked(deleteNote)
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue(undefined);
+  await userEvent.click(screen.getByRole("button", { name: "Delete note 1" }));
+  const confirm = screen.getByRole("button", {
+    name: "Delete note",
+  });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  expect(deleteNote).toHaveBeenCalledTimes(1);
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  await act(async () =>
+    pending.reject(new Error("Could not delete your note. Please try again.")),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Could not delete your note.",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Delete note" }));
+  expect(await screen.findByText("Note deleted.")).toBeInTheDocument();
+  expect(screen.getByRole("listitem")).toHaveTextContent("Thought 2");
+  expect(screen.getByRole("region", { name: "My Notes" })).toHaveFocus();
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Delete note 2" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete note" }));
+  expect(
+    await screen.findByText("No notes yet for this book."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "My Notes" })).toHaveFocus();
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
+});
+
+it("COL-08-T-3 discards obsolete mutation results", async () => {
+  const pending = pendingMutation<BookNoteResponse>();
+  vi.mocked(createNote).mockReturnValueOnce(pending.promise);
+  const { rerender } = render(view());
+  await screen.findByText("No notes yet for this book.");
+  await userEvent.click(screen.getByRole("button", { name: "Add note" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Note" }), {
+    target: { value: "Old draft" },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+  const signal = vi.mocked(createNote).mock.lastCall![3]!;
+  rerender(view(KEY, OTHER));
+  expect(signal.aborted).toBe(true);
+  await act(async () => pending.resolve(note(1, "Old draft")));
+  expect(screen.queryByText("Old draft")).not.toBeInTheDocument();
+  expect(screen.queryByText("Note saved.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+});
+
+it("COL-08-T-3 clears references and reorders edited notes by server timestamps", async () => {
+  vi.mocked(getNotes).mockResolvedValueOnce([
+    { ...note(2), reference: "Page 2" },
+    { ...note(1), reference: "Page 1" },
+  ]);
+  const updated = {
+    ...note(1, "New first"),
+    updatedAt: "2027-01-01T00:00:00.000Z",
+  };
+  vi.mocked(updateNote).mockResolvedValueOnce(updated);
+  render(view());
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Edit note 1" }),
+  );
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Page or chapter (optional)" }),
+    { target: { value: "" } },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Changes saved.");
+  expect(updateNote).toHaveBeenCalledWith(
+    1,
+    { content: "Thought 1", reference: null },
+    expect.any(AbortSignal),
+  );
+  expect(
+    screen.getAllByRole("listitem").map((card) => card.dataset.noteId),
+  ).toEqual(["1", "2"]);
+  expect(
+    screen.getAllByRole("listitem")[0]!.querySelector(".book-note-reference"),
+  ).toBeNull();
+  expect(getNotes).toHaveBeenCalledOnce();
+});
+
+it("COL-08-T-3 retains saved notes and edited drafts after a missing-note error", async () => {
+  vi.mocked(getNotes).mockResolvedValueOnce([note(1)]);
+  const missing =
+    "This note could not be found. Reload the page to refresh your notes.";
+  vi.mocked(updateNote).mockRejectedValueOnce(new Error(missing));
+  vi.mocked(deleteNote).mockRejectedValueOnce(new Error(missing));
+  render(view());
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Edit note 1" }),
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "Note" }), {
+    target: { value: "Keep this draft" },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(missing);
+  expect(screen.getByRole("textbox", { name: "Note" })).toHaveValue(
+    "Keep this draft",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText("Thought 1")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Delete note 1" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete note" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(missing);
+  expect(screen.getByText("Thought 1")).toBeInTheDocument();
+  expect(screen.queryByText("Note deleted.")).not.toBeInTheDocument();
+});
+
+it.each(["book", "sign-out", "unmount"])(
+  "COL-08-T-3 ignores obsolete deletion callbacks on %s",
+  async (change) => {
+    vi.mocked(getNotes).mockResolvedValue([note(1)]);
+    const pending = pendingMutation<void>();
+    vi.mocked(deleteNote).mockReturnValueOnce(pending.promise);
+    const { rerender, unmount } = render(view());
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete note 1" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete note" }));
+    const signal = vi.mocked(deleteNote).mock.lastCall![1]!;
+    if (change === "book") rerender(view("/works/OL2W"));
+    else if (change === "sign-out") rerender(view(KEY, null));
+    else unmount();
+    expect(signal.aborted).toBe(true);
+    await act(async () => pending.reject(new Error("Obsolete deletion error")));
+    expect(
+      screen.queryByText("Obsolete deletion error"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Note deleted.")).not.toBeInTheDocument();
+  },
+);

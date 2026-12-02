@@ -101,3 +101,21 @@ describe("api/library", () => {
     }
   });
 });
+
+it("COL-08-T-3 keeps note counts in the library response", async () => {
+  const { getLibrary } = await import("./library");
+  const books = [
+    {
+      id: 1,
+      bookKey: "/works/OL1W",
+      readingStatus: "finished",
+      createdAt: "2026-01-01",
+      noteCount: 3,
+    },
+  ];
+  const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ books }));
+  vi.stubGlobal("fetch", fetchMock);
+  const signal = new AbortController().signal;
+  await expect(getLibrary(signal)).resolves.toEqual({ books });
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/library", { signal });
+});

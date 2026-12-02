@@ -8,7 +8,7 @@ import {
 import { filterByTags, libraryTags } from "../../shared/tags";
 import SavedBookCard from "../components/SavedBookCard";
 import CollectionsManager from "../components/CollectionsManager";
-import type { SavedBook } from "../../shared/library";
+import type { LibraryBook } from "../../shared/library";
 import { getBookDetails } from "../api/books";
 import { errorMessage } from "../api/client";
 import {
@@ -34,7 +34,7 @@ const SHELVES: ReadingStatus[] = [
   "finished",
 ];
 
-interface PersonalLibraryBook extends SavedBook {
+interface PersonalLibraryBook extends LibraryBook {
   details: BookDetails | null | undefined; // undefined while still loading
 }
 
@@ -264,11 +264,14 @@ function PersonalLibraryPage() {
     return () => controller.abort();
   }, [loadAttempt]);
 
-  function viewBook(bookKey: string) {
+  function viewBook(bookKey: string, showNotes = false) {
     const state: BookDetailsLocationState = {
       backLabel: "Back to My Library",
     };
-    void navigate(bookDetailsPath(bookKey), { state });
+    void navigate(
+      `${bookDetailsPath(bookKey)}${showNotes ? "#my-notes" : ""}`,
+      { state },
+    );
   }
 
   const removals = pendingRemoval
@@ -297,6 +300,8 @@ function PersonalLibraryPage() {
         key={book.id}
         book={book}
         rating={ratings.get(book.bookKey)}
+        noteCount={book.noteCount}
+        onViewNotes={() => viewBook(book.bookKey, true)}
         removeFrom="library"
         onViewBook={() => viewBook(book.bookKey)}
         onReadingStatusChange={(status) =>

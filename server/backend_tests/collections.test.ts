@@ -564,7 +564,9 @@ test("COL-05-T-5 saves an unsaved book when adding it to a collection", async ()
   // Both the library and collection reads expose the committed saved book.
   const library = await request("GET", "/api/library", user.token);
   assert.equal(library.status, 200);
-  assert.deepEqual(await library.json(), { books: [bookResponse(book)] });
+  assert.deepEqual(await library.json(), {
+    books: [{ ...bookResponse(book), noteCount: 0 }],
+  });
   const detail = await request(
     "GET",
     `${collectionsPath}/${collection.id}`,
