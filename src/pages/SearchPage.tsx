@@ -9,6 +9,7 @@ import {
   type BookSearchQuery,
   type BookSearchResult,
 } from "../../shared/books";
+import { CONTENT_WARNINGS } from "../../shared/contentWarnings";
 import { getBookSuggestions, searchBooks } from "../api/books";
 import BookCard from "../components/BookCard";
 import SearchStart from "../components/SearchStart";
@@ -21,6 +22,16 @@ const SUGGESTION_DELAY_MS = 250;
 
 const RECENT_SEARCHES_KEY = "bookworm:recent-searches";
 const RECENT_SEARCHES_LIMIT = 6;
+const genreOptions = BOOK_GENRES.map((genre) => ({ id: genre, label: genre }));
+const SEARCH_FILTERS = [
+  { name: "genre", label: "Genres", options: genreOptions },
+  { name: "excludeGenre", label: "Exclude genres", options: genreOptions },
+  {
+    name: "excludeWarning",
+    label: "Exclude content warnings",
+    options: CONTENT_WARNINGS,
+  },
+] as const;
 
 // Recent searches are a per-browser convenience; without storage there are none.
 function readRecentSearches(): string[] {
@@ -45,8 +56,14 @@ type Filters = Omit<BookSearchQuery, "q" | "page">;
 // Values the filters don't offer are ignored.
 function filtersFromParams(params: URLSearchParams): Filters {
   const genres = params.getAll("genre");
+  const excludedGenres = params.getAll("excludeGenre");
+  const excludedWarnings = params.getAll("excludeWarning");
   return {
     genre: BOOK_GENRES.filter((genre) => genres.includes(genre)),
+    excludeGenre: BOOK_GENRES.filter((genre) => excludedGenres.includes(genre)),
+    excludeWarning: CONTENT_WARNINGS.filter((warning) =>
+      excludedWarnings.includes(warning.id),
+    ).map((warning) => warning.id),
     language:
       BOOK_LANGUAGES.find((value) => value === params.get("language")) ?? "",
     year:
@@ -78,12 +95,14 @@ function yearLabel(range: (typeof PUBLICATION_YEAR_RANGES)[number]) {
   return range === "before-1900" ? "Before 1900" : range;
 }
 
-function paramsFor(q: string, { genre, language, year }: Filters) {
+function paramsFor(q: string, filters: Filters) {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
-  for (const value of genre) params.append("genre", value);
-  if (language) params.set("language", language);
-  if (year) params.set("year", year);
+  for (const { name } of SEARCH_FILTERS) {
+    for (const value of filters[name]) params.append(name, value);
+  }
+  if (filters.language) params.set("language", filters.language);
+  if (filters.year) params.set("year", filters.year);
   return params;
 }
 
@@ -96,6 +115,8 @@ function SearchPage() {
 
   const [books, setBooks] = useState<BookSearchResult[]>([]);
   const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalIsExact, setTotalIsExact] = useState(true);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -114,14 +135,11 @@ function SearchPage() {
     () => filtersFromParams(new URLSearchParams(searchString)),
     [searchString],
   );
-  const {
-    genre: selectedGenres,
-    language,
-    year: publicationYearRange,
-  } = filters;
-  const hasActiveFilters =
-    selectedGenres.length > 0 || language !== "" || publicationYearRange !== "";
-  const genreFilterRef = useRef<HTMLDetailsElement>(null);
+  const { language, year: publicationYearRange } = filters;
+  const hasActiveFilters = Object.values(filters).some(
+    (value) => value.length > 0,
+  );
+  const filtersRef = useRef<HTMLElement>(null);
   const [query, setQuery] = useState(submittedQuery);
   const [previousSubmittedQuery, setPreviousSubmittedQuery] =
     useState(submittedQuery);
@@ -136,6 +154,11 @@ function SearchPage() {
   const visibleBooks = searched ? books : [];
   const visibleError = searched ? error : "";
   const visibleLoading = searched && loading;
+  const hasUnknownWarnings =
+    !totalIsExact &&
+    visibleBooks.some(
+      (book) => book.warningStatus && book.warningStatus !== "found",
+    );
 
   if (submittedQuery !== previousSubmittedQuery) {
     setPreviousSubmittedQuery(submittedQuery);
@@ -146,13 +169,11 @@ function SearchPage() {
 
   useEffect(() => {
     function handleClickOutside(event: PointerEvent) {
-      const dropdown = genreFilterRef.current;
-      if (
-        dropdown?.open &&
-        event.target instanceof Node &&
-        !dropdown.contains(event.target)
-      ) {
-        dropdown.open = false;
+      const dropdowns = filtersRef.current?.querySelectorAll("details");
+      const target = event.target;
+      if (!dropdowns || !(target instanceof Node)) return;
+      for (const dropdown of dropdowns) {
+        if (!dropdown.contains(target)) dropdown.open = false;
       }
     }
 
@@ -191,6 +212,8 @@ function SearchPage() {
         if (!signal.aborted) {
           setBooks(withoutRepeats(results.flatMap((data) => data.books)));
           setTotal(results.at(-1)?.total ?? 0);
+          setHasMore(results.at(-1)?.hasMore ?? false);
+          setTotalIsExact(results.at(-1)?.totalIsExact ?? true);
           setPage(pages);
         }
       } catch (err) {
@@ -200,6 +223,8 @@ function SearchPage() {
         );
         setBooks([]);
         setTotal(0);
+        setHasMore(false);
+        setTotalIsExact(true);
       } finally {
         if (!signal.aborted) setLoading(false);
       }
@@ -226,6 +251,8 @@ function SearchPage() {
       if (controller.signal.aborted) return;
       setBooks((current) => withoutRepeats([...current, ...data.books]));
       setTotal(data.total);
+      setHasMore(data.hasMore ?? false);
+      setTotalIsExact(data.totalIsExact ?? true);
       setPage(next);
       const params = new URLSearchParams(searchParams);
       params.set("page", String(next));
@@ -367,7 +394,7 @@ function SearchPage() {
   }
 
   function resetFilters() {
-    updateFilters({ genre: [], language: "", year: "" });
+    setSearchParams({ q: submittedQuery }, { replace: true });
   }
 
   return (
@@ -437,28 +464,37 @@ function SearchPage() {
       </section>
 
       {searched && (
-        <section className="search-filters" aria-label="Filter search results">
-          <details className="genre-filter" ref={genreFilterRef}>
-            <summary>Genres</summary>
-            <div className="genre-filter-options">
-              {BOOK_GENRES.map((genre) => (
-                <label key={genre}>
-                  <input
-                    type="checkbox"
-                    checked={selectedGenres.includes(genre)}
-                    onChange={(event) =>
-                      updateFilters({
-                        genre: event.target.checked
-                          ? [...selectedGenres, genre]
-                          : selectedGenres.filter((value) => value !== genre),
-                      })
-                    }
-                  />
-                  {genre}
-                </label>
-              ))}
-            </div>
-          </details>
+        <section
+          className="search-filters"
+          aria-label="Filter search results"
+          ref={filtersRef}
+        >
+          {SEARCH_FILTERS.map(({ name, label, options }) => (
+            <details className="genre-filter" key={name}>
+              <summary>{label}</summary>
+              <div className="genre-filter-options">
+                {options.map(({ id, label }) => (
+                  <label key={id}>
+                    <input
+                      type="checkbox"
+                      aria-label={
+                        name === "genre" ? undefined : `Exclude ${label}`
+                      }
+                      checked={filters[name].some((value) => value === id)}
+                      onChange={(event) =>
+                        updateFilters({
+                          [name]: event.target.checked
+                            ? [...filters[name], id]
+                            : filters[name].filter((value) => value !== id),
+                        })
+                      }
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </details>
+          ))}
 
           <label className="search-filter">
             Language
@@ -498,21 +534,30 @@ function SearchPage() {
 
       {searched && hasActiveFilters && (
         <ul className="search-filter-chips" aria-label="Active filters">
-          {selectedGenres.map((genre) => (
-            <li key={genre}>
-              <button
-                type="button"
-                aria-label={`Remove ${genre} filter`}
-                onClick={() =>
-                  updateFilters({
-                    genre: selectedGenres.filter((value) => value !== genre),
-                  })
-                }
-              >
-                {genre} <span aria-hidden="true">×</span>
-              </button>
-            </li>
-          ))}
+          {SEARCH_FILTERS.flatMap(({ name, options }) =>
+            options
+              .filter(({ id }) => filters[name].some((value) => value === id))
+              .map(({ id, label }) => (
+                <li key={`${name}:${id}`}>
+                  <button
+                    type="button"
+                    aria-label={
+                      name === "genre"
+                        ? `Remove ${label} filter`
+                        : `Remove ${label} exclusion`
+                    }
+                    onClick={() =>
+                      updateFilters({
+                        [name]: filters[name].filter((value) => value !== id),
+                      })
+                    }
+                  >
+                    {name !== "genre" && "Exclude "}
+                    {label} <span aria-hidden="true">x</span>
+                  </button>
+                </li>
+              )),
+          )}
           {language && (
             <li>
               <button
@@ -580,6 +625,7 @@ function SearchPage() {
       {!visibleLoading &&
         !visibleError &&
         searched &&
+        totalIsExact &&
         visibleBooks.length === 0 && (
           <div className="search-message" role="status">
             <p>
@@ -596,12 +642,32 @@ function SearchPage() {
           </div>
         )}
 
+      {!visibleLoading &&
+        !visibleError &&
+        searched &&
+        !totalIsExact &&
+        visibleBooks.length === 0 && (
+          <p className="search-message" role="status">
+            No books to show from the pages checked.
+          </p>
+        )}
+
       {!visibleLoading && !visibleError && visibleBooks.length > 0 && (
         <>
           <div className="search-results-toolbar">
             <p className="search-results-count">
-              Showing {visibleBooks.length} of {total}{" "}
-              {total === 1 ? "result" : "results"}
+              {totalIsExact ? (
+                <>
+                  Showing {visibleBooks.length} of {total}{" "}
+                  {total === 1 ? "result" : "results"}
+                </>
+              ) : (
+                <>
+                  Showing {visibleBooks.length}{" "}
+                  {visibleBooks.length === 1 ? "result" : "results"} after
+                  warning filtering.
+                </>
+              )}
             </p>
 
             <div
@@ -683,25 +749,35 @@ function SearchPage() {
               ))}
             </section>
           )}
-
-          {visibleBooks.length < total && page < MAX_SEARCH_PAGE && (
-            <div className="search-more">
-              {moreError && (
-                <p className="search-more-error" role="alert">
-                  {moreError}
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => void loadMore()}
-                disabled={loadingMore}
-              >
-                {loadingMore ? "Loading..." : "Show more"}
-              </button>
-            </div>
-          )}
         </>
       )}
+
+      {!visibleLoading && !visibleError && searched && hasUnknownWarnings && (
+        <p className="search-message" role="status">
+          Some books have missing or unchecked warning information.
+        </p>
+      )}
+
+      {!visibleLoading &&
+        !visibleError &&
+        searched &&
+        hasMore &&
+        page < MAX_SEARCH_PAGE && (
+          <div className="search-more">
+            {moreError && (
+              <p className="search-more-error" role="alert">
+                {moreError}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              disabled={loadingMore}
+            >
+              {loadingMore ? "Loading..." : "Show more"}
+            </button>
+          </div>
+        )}
     </main>
   );
 }
