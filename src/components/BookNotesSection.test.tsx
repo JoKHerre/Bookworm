@@ -380,6 +380,10 @@ it("COL-08-T-3 validates and cancels drafts with live code-point counters", asyn
   expect(
     screen.getByText("Your reference exceeds the character limit."),
   ).toBeInTheDocument();
+  fireEvent.change(reference, { target: { value: " ".repeat(101) } });
+  expect(
+    screen.getByText("Your reference exceeds the character limit."),
+  ).toBeInTheDocument();
   expect(createNote).not.toHaveBeenCalled();
   fireEvent.change(textarea, { target: { value: "😀".repeat(10000) } });
   fireEvent.change(reference, { target: { value: "😀".repeat(100) } });
@@ -390,8 +394,13 @@ it("COL-08-T-3 validates and cancels drafts with live code-point counters", asyn
   fireEvent.change(textarea, { target: { value: "bad\0text" } });
   await user.click(screen.getByRole("button", { name: "Save note" }));
   expect(
-    screen.getByText("Remove unsupported null characters."),
+    screen.getByText("Your note contains unsupported characters."),
   ).toBeInTheDocument();
+  fireEvent.change(textarea, { target: { value: "Valid thought" } });
+  fireEvent.change(reference, { target: { value: "bad\0reference" } });
+  expect(reference).toHaveAccessibleDescription(
+    /Your reference contains unsupported characters/,
+  );
   await user.clear(textarea);
   expect(screen.getByText("0 / 10,000")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
