@@ -95,7 +95,7 @@ function NoteCard({
           <div className="book-note-actions">
             <button
               type="button"
-              className="book-notes-button book-note-expand"
+              className="book-notes-button book-note-action"
               aria-label={`Edit note ${note.id}`}
               data-note-edit={note.id}
               disabled={locked}
@@ -105,7 +105,7 @@ function NoteCard({
             </button>
             <button
               type="button"
-              className="book-notes-button book-note-expand book-note-delete"
+              className="book-notes-button book-note-action book-note-delete"
               aria-label={`Delete note ${note.id}`}
               data-note-delete={note.id}
               disabled={locked}
@@ -301,15 +301,17 @@ function SignedInNotes({
     >
       <NotesHeading focusOnMount={focusOnMount} />
       <p className="book-notes-privacy">Only visible to you</p>
-      <button
-        className="book-notes-button"
-        data-add-note
-        type="button"
-        disabled={state.status !== "success" || active !== null || busy}
-        onClick={() => open({ kind: "create" })}
-      >
-        Add note
-      </button>
+      {(active === null || active.kind === "delete") && (
+        <button
+          className="book-notes-button"
+          data-add-note
+          type="button"
+          disabled={state.status !== "success" || active !== null || busy}
+          onClick={() => open({ kind: "create" })}
+        >
+          Add note
+        </button>
+      )}
       <p aria-live="polite" className="book-note-message">
         {message}
       </p>
@@ -332,7 +334,7 @@ function SignedInNotes({
           </button>
         </>
       ) : state.notes.length === 0 ? (
-        <p>No notes yet for this book.</p>
+        <p className="book-notes-empty">No notes yet for this book.</p>
       ) : (
         <ul className="book-notes-list">
           {state.notes.map((note) => (

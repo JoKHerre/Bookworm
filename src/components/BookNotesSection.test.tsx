@@ -346,15 +346,21 @@ it("COL-08-T-3 opens forms only for authenticated loaded notes", async () => {
     screen.getByRole("textbox", { name: "Page or chapter (optional)" }),
   ).toHaveValue("Page 7");
   expect(screen.getByText("301 / 10,000")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled();
+  expect(
+    screen.queryByRole("button", { name: "Add note" }),
+  ).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Edit note 2" })).toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByRole("button", { name: "Edit note 1" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Add note" })).toBeEnabled();
   expect(updateNote).not.toHaveBeenCalled();
 });
 
 it("COL-08-T-3 validates and cancels drafts with live code-point counters", async () => {
   const textarea = await openNewNote();
+  expect(
+    screen.queryByRole("button", { name: "Add note" }),
+  ).not.toBeInTheDocument();
   const reference = screen.getByRole("textbox", {
     name: "Page or chapter (optional)",
   });

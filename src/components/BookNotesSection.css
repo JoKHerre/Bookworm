@@ -82,7 +82,8 @@
   outline-offset: 3px;
 }
 
-.book-notes-button.book-note-expand {
+.book-notes-button.book-note-expand,
+.book-notes-button.book-note-action {
   padding: 4px 0;
   border: 0;
   border-radius: 0;
@@ -93,7 +94,8 @@
   text-underline-offset: 3px;
 }
 
-.book-note-expand:hover {
+.book-note-expand:hover,
+.book-note-action:hover {
   color: var(--olive-hover);
 }
 
@@ -200,6 +202,14 @@
 
 .note-form [aria-invalid="true"] {
   border-color: var(--error);
+}
+
+.book-notes-empty {
+  margin: 20px 0 0;
+}
+
+.book-note-message {
+  margin: 0;
 }
 
 .book-note-message:not(:empty) {
