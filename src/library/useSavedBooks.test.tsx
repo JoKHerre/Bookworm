@@ -1,10 +1,13 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SavedBook } from "../../shared/library";
 import { AuthContext, type AuthContextValue } from "../auth/useAuth";
-import { jsonResponse } from "../test/renderWithProviders";
+import { jsonResponse, renderWithProviders } from "../test/renderWithProviders";
 import { useSavedBooks } from "./useSavedBooks";
+
+afterEach(() => vi.unstubAllGlobals());
 
 function Probe() {
   const { saved, busyKeys, errors, save, setReadingStatus, rememberSavedBook } =
@@ -72,8 +75,6 @@ function renderWithUser(
 }
 
 describe("useSavedBooks", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it("clears saved books on logout and isolates state across users", async () => {
     let activeUser = 1;
     vi.stubGlobal(
@@ -198,6 +199,7 @@ describe("useSavedBooks", () => {
                 id: 5,
                 userId: 1,
                 bookKey: "/works/OL1W",
+                readingStatus: "to_be_read",
                 createdAt: "2026-01-01",
               },
               201,
@@ -234,9 +236,124 @@ describe("useSavedBooks", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByTestId("keys")).toHaveTextContent(
-        "/works/OL1W,/works/OL2W",
+      expect(screen.getByTestId("keys")).toHaveTextContent("/works/OL2W"),
+    );
+    expect(screen.getByTestId("keys")).toHaveTextContent("/works/OL1W");
+  });
+});
+
+const BOOK: SavedBook = {
+  id: 12,
+  bookKey: "/works/OL2W",
+  readingStatus: "finished",
+  createdAt: "2020-01-01",
+};
+
+function LibraryState() {
+  const { saved, save, errors } = useSavedBooks();
+  return (
+    <>
+      <button onClick={() => void save("/works/OL1W")}>Save old key</button>
+      <button onClick={() => void save("/works/OL2W")}>Save current key</button>
+      <output aria-label="Saved state">
+        {JSON.stringify([...saved.values()])}
+      </output>
+      {errors["/works/OL1W"] && <p role="alert">{errors["/works/OL1W"]}</p>}
+    </>
+  );
+}
+
+function renderState() {
+  renderWithProviders(<LibraryState />, {
+    user: { id: 1, email: "reader@example.test" },
+  });
+}
+
+function savedState() {
+  return JSON.parse(
+    screen.getByLabelText("Saved state").textContent!,
+  ) as SavedBook[];
+}
+
+describe("saved-book identity state", () => {
+  it("uses the server's canonical key and reading status after saving an old key", async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? jsonResponse({ ...BOOK, userId: 1 }, 201)
+        : jsonResponse({ books: [] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderState();
+    await userEvent.click(screen.getByRole("button", { name: "Save old key" }));
+    await waitFor(() => expect(savedState()).toEqual([BOOK]));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/library",
+      expect.objectContaining({
+        body: JSON.stringify({ bookKey: "/works/OL1W" }),
+      }),
+    );
+  });
+
+  it("replaces retired alias records when a duplicate-save response reloads the library", async () => {
+    let loads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") return jsonResponse({}, 409);
+        return jsonResponse({
+          books:
+            ++loads === 1
+              ? [
+                  { ...BOOK, bookKey: "/works/OL1W" },
+                  { ...BOOK, id: 13, readingStatus: "to_be_read" },
+                ]
+              : [BOOK],
+        });
+      }),
+    );
+    renderState();
+    await waitFor(() => expect(savedState()).toHaveLength(2));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save current key" }),
+    );
+    await waitFor(() => expect(savedState()).toEqual([BOOK]));
+  });
+
+  it("does not lose a completed save when an earlier library load finishes late", async () => {
+    let finishLoad!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Promise.resolve(jsonResponse({ ...BOOK, userId: 1 }, 201))
+          : new Promise<Response>((resolve) => {
+              finishLoad = resolve;
+            }),
       ),
     );
+    renderState();
+    await userEvent.click(screen.getByRole("button", { name: "Save old key" }));
+    await waitFor(() => expect(savedState()).toEqual([BOOK]));
+    await act(async () => {
+      finishLoad(jsonResponse({ books: [] }));
+    });
+    expect(savedState()).toEqual([BOOK]);
+  });
+
+  it("offers a friendly retry message when book resolution is unavailable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? jsonResponse({ error: "Internal server error" }, 502)
+          : jsonResponse({ books: [] }),
+      ),
+    );
+    renderState();
+    await userEvent.click(screen.getByRole("button", { name: "Save old key" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not save this book. Please try again.",
+    );
+    expect(savedState()).toEqual([]);
   });
 });

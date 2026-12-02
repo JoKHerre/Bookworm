@@ -7,7 +7,14 @@ import prettier from "eslint-config-prettier";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
-  globalIgnores(["dist", ".pgdata", ".direnv", ".claude", "server/drizzle"]),
+  globalIgnores([
+    "dist",
+    ".pgdata",
+    ".direnv",
+    ".claude",
+    ".vercel",
+    "server/drizzle",
+  ]),
   {
     files: ["**/*.{js,jsx,ts,tsx}"],
     extends: [js.configs.recommended, tseslint.configs.recommended],
@@ -22,7 +29,7 @@ export default defineConfig([
   },
   {
     // Backend and Node config files
-    files: ["server/**/*.ts", "*.config.{js,ts}"],
+    files: ["server/**/*.ts", "api/**/*.ts", "*.config.{js,ts}"],
     languageOptions: {
       globals: globals.node,
     },

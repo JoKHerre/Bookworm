@@ -36,6 +36,8 @@ describe("bookSearchQuery", () => {
     expect(bookSearchQuery.parse({ q: "  Dune  " })).toStrictEqual({
       q: "Dune",
       genre: [],
+      excludeGenre: [],
+      excludeWarning: [],
       language: "",
       year: "",
     });

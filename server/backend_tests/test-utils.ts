@@ -31,6 +31,23 @@ export function createTestBookKey() {
   return `/works/OL${Date.now()}${process.pid}${bookCounter}W`;
 }
 
+// Existing CRUD tests use synthetic work keys. Keep them offline now that
+// writes resolve identity, while still exercising the real local HTTP API.
+export function stubUnmergedWorks() {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.origin !== "https://openlibrary.org")
+      return originalFetch(input, init);
+    const match = /^(\/works\/OL\d+W)\.json$/.exec(url.pathname);
+    assert.ok(match, `Unexpected upstream request: ${url}`);
+    return Response.json({ key: match[1], title: "Test book" });
+  };
+  return () => {
+    globalThis.fetch = originalFetch;
+  };
+}
+
 // Serve the app on a random local port. Call close() when the tests finish.
 export async function startTestServer(app: Express) {
   const server = await new Promise<Server>((resolve, reject) => {

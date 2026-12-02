@@ -68,6 +68,7 @@ async function request(
     const messages: Partial<Record<number, string>> = {
       401: "Your session has expired. Please log in again.",
       404: "This collection is no longer available.",
+      502: `${operationErrors[operation]} Please try again.`,
     };
     if (operation === "create" || operation === "rename") {
       messages[400] = "Enter a collection name of 1–100 characters.";

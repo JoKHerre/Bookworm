@@ -14,6 +14,7 @@ import { booksRouter } from "./routes/books.ts";
 import { collectionsRouter } from "./routes/collections.ts";
 import { interestsRouter } from "./routes/interests.ts";
 import { libraryRouter } from "./routes/library.ts";
+import { notesRouter } from "./routes/notes.ts";
 import { ratingsRouter } from "./routes/ratings.ts";
 import { recommendationsRouter } from "./routes/recommendations.ts";
 
@@ -35,12 +36,14 @@ export function createApp(): Express {
     res.json({ ok: true });
   });
 
+  app.use("/api/notes", express.json({ strict: false }));
   app.use(express.json());
   app.use(cookieParser());
   app.use(loadSession);
   app.use("/api/auth", authRouter);
   app.use("/api/books", booksRouter);
   app.use("/api/library", libraryRouter);
+  app.use("/api/notes", notesRouter);
   app.use("/api/collections", collectionsRouter);
   app.use("/api/ratings", ratingsRouter);
   app.use("/api/interests", interestsRouter);

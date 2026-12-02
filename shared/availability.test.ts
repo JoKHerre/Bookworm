@@ -8,7 +8,7 @@ import {
 describe("libraryCatalogRecordUrl", () => {
   test("builds a Polaris title URL for a bibid", () => {
     expect(libraryCatalogRecordUrl("12345")).toBe(
-      "https://catalog.santacruzpl.org/polaris/search/title.aspx?ctx=1.1033.0.0.1&cn=12345",
+      "https://catalog.santacruzpl.org/polaris/search/title.aspx?ctx=1.1033.0.0.1&pos=1&cn=12345",
     );
   });
 });

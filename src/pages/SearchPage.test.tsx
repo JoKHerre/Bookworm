@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes, useLocation } from "react-router";
+import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookSearchResult } from "../../shared/books";
 import { getBookDetails, getBookSuggestions, searchBooks } from "../api/books";
@@ -117,6 +117,8 @@ describe("SearchPage", () => {
     expect(screen.getByText("Showing 2 of 2 results")).toBeInTheDocument();
     expect(searchBooks).toHaveBeenCalledWith("dune", expect.anything(), {
       genre: [],
+      excludeGenre: [],
+      excludeWarning: [],
       language: "",
       year: "",
     });
@@ -150,6 +152,8 @@ describe("SearchPage", () => {
     await waitFor(() =>
       expect(searchBooks).toHaveBeenLastCalledWith("zzzz", expect.anything(), {
         genre: [],
+        excludeGenre: [],
+        excludeWarning: [],
         language: "",
         year: "",
       }),
@@ -179,6 +183,8 @@ describe("SearchPage", () => {
     await waitFor(() =>
       expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
         genre: ["Fantasy"],
+        excludeGenre: [],
+        excludeWarning: [],
         language: "French",
         year: "2010-2019",
       }),
@@ -202,6 +208,8 @@ describe("SearchPage", () => {
     await waitFor(() =>
       expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
         genre: ["Fantasy"],
+        excludeGenre: [],
+        excludeWarning: [],
         language: "",
         year: "2010-2019",
       }),
@@ -211,6 +219,8 @@ describe("SearchPage", () => {
     await waitFor(() =>
       expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
         genre: [],
+        excludeGenre: [],
+        excludeWarning: [],
         language: "",
         year: "",
       }),
@@ -220,16 +230,19 @@ describe("SearchPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("closes the genre filter on Escape", async () => {
-    renderSearch("/search?q=dune");
-    await screen.findByText("Showing 2 of 2 results");
-    const genres = screen.getByText("Genres").closest("details")!;
+  it.each(["Genres", "Exclude genres", "Exclude content warnings"])(
+    "closes the %s filter on Escape",
+    async (label) => {
+      renderSearch("/search?q=dune");
+      await screen.findByText("Showing 2 of 2 results");
+      const dropdown = screen.getByText(label).closest("details")!;
 
-    await userEvent.click(screen.getByText("Genres"));
-    expect(genres).toHaveAttribute("open");
-    await userEvent.keyboard("{Escape}");
-    expect(genres).not.toHaveAttribute("open");
-  });
+      await userEvent.click(screen.getByText(label));
+      expect(dropdown).toHaveAttribute("open");
+      await userEvent.keyboard("{Escape}");
+      expect(dropdown).not.toHaveAttribute("open");
+    },
+  );
 
   it("REF-01-T-2 search page restores filters from the URL", async () => {
     renderSearch(
@@ -239,12 +252,191 @@ describe("SearchPage", () => {
 
     expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
       genre: ["Fantasy"],
+      excludeGenre: [],
+      excludeWarning: [],
       language: "French",
       year: "",
     });
     expect(screen.getByRole("checkbox", { name: "Fantasy" })).toBeChecked();
     expect(screen.getByLabelText("Language")).toHaveValue("French");
     expect(screen.getByLabelText("Publication year")).toHaveValue("");
+  });
+
+  it("SRC-05-T-4 selects and clears exclusions while preserving other filters", async () => {
+    renderSearch(
+      "/search?q=dune&genre=Fantasy&language=French&year=2010-2019&page=2",
+    );
+    await screen.findByText("Showing 2 of 2 results");
+
+    await userEvent.click(screen.getByText("Exclude genres"));
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Exclude Horror" }),
+    );
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Exclude Non-fiction" }),
+    );
+    await userEvent.click(screen.getByText("Exclude content warnings"));
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Exclude Pregnancy" }),
+    );
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Exclude Self-Harm" }),
+    );
+    await waitFor(() =>
+      expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
+        genre: ["Fantasy"],
+        excludeGenre: ["Horror", "Non-fiction"],
+        excludeWarning: ["pregnancy", "self-harm"],
+        language: "French",
+        year: "2010-2019",
+      }),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Horror exclusion" }),
+    );
+    await waitFor(() =>
+      expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
+        genre: ["Fantasy"],
+        excludeGenre: ["Non-fiction"],
+        excludeWarning: ["pregnancy", "self-harm"],
+        language: "French",
+        year: "2010-2019",
+      }),
+    );
+    expect(
+      screen.getByText("Exclude content warnings").closest("details"),
+    ).not.toHaveAttribute("open");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Pregnancy exclusion" }),
+    );
+    await waitFor(() =>
+      expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
+        genre: ["Fantasy"],
+        excludeGenre: ["Non-fiction"],
+        excludeWarning: ["self-harm"],
+        language: "French",
+        year: "2010-2019",
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    await waitFor(() =>
+      expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
+        genre: [],
+        excludeGenre: [],
+        excludeWarning: [],
+        language: "",
+        year: "",
+      }),
+    );
+    expect(screen.getByLabelText("Exclude Non-fiction")).not.toBeChecked();
+    expect(screen.getByLabelText("Exclude Self-Harm")).not.toBeChecked();
+  });
+
+  it("SRC-05-T-4 restores valid exclusions from the URL", async () => {
+    renderSearch(
+      "/search?q=dune&genre=Horror&excludeGenre=Horror&excludeGenre=Non-fiction&excludeGenre=Unknown&excludeGenre=Horror&excludeWarning=pregnancy&excludeWarning=self-harm&excludeWarning=Unknown&excludeWarning=pregnancy",
+    );
+    await screen.findByText("Showing 2 of 2 results");
+
+    expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
+      genre: ["Horror"],
+      excludeGenre: ["Horror", "Non-fiction"],
+      excludeWarning: ["pregnancy", "self-harm"],
+      language: "",
+      year: "",
+    });
+    expect(screen.getByLabelText("Exclude Horror")).toBeChecked();
+    expect(screen.getByLabelText("Exclude Non-fiction")).toBeChecked();
+    expect(screen.getByLabelText("Exclude Pregnancy")).toBeChecked();
+    expect(screen.getByLabelText("Exclude Self-Harm")).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Remove Horror filter" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove Horror exclusion" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove Pregnancy exclusion" }),
+    ).toBeInTheDocument();
+  });
+
+  it("SRC-05-T-4 retains exclusions through pagination, new queries, and Back", async () => {
+    function SearchWithBack() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <SearchPage />
+          <button type="button" onClick={() => void navigate(-1)}>
+            Back
+          </button>
+        </>
+      );
+    }
+    vi.mocked(searchBooks).mockImplementation((_q, _signal, filters) =>
+      Promise.resolve(
+        filters?.page === 2
+          ? {
+              books: [{ ...EMMA, warningStatus: "not_checked" }],
+              total: 100,
+              hasMore: false,
+              totalIsExact: false,
+            }
+          : { books: [], total: 100, hasMore: true, totalIsExact: false },
+      ),
+    );
+    renderWithProviders(<SearchWithBack />, {
+      route: "/search?q=dune&excludeGenre=Horror&excludeWarning=pregnancy",
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show more" }),
+    );
+    expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
+      genre: [],
+      excludeGenre: ["Horror"],
+      excludeWarning: ["pregnancy"],
+      language: "",
+      year: "",
+      page: 2,
+    });
+
+    await userEvent.clear(searchBox());
+    await userEvent.type(searchBox(), "emma");
+    expect(searchBooks).toHaveBeenCalledTimes(2);
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() =>
+      expect(searchBooks).toHaveBeenLastCalledWith("emma", expect.anything(), {
+        genre: [],
+        excludeGenre: ["Horror"],
+        excludeWarning: ["pregnancy"],
+        language: "",
+        year: "",
+      }),
+    );
+    await screen.findByText("No books to show from the pages checked.");
+
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByText("Emma");
+    expect(
+      screen.getByText("Showing 1 result after warning filtering."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Some books have missing or unchecked warning information.",
+      ),
+    ).toBeInTheDocument();
+    expect(searchBox()).toHaveValue("dune");
+    expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
+      genre: [],
+      excludeGenre: ["Horror"],
+      excludeWarning: ["pregnancy"],
+      language: "",
+      year: "",
+      page: 2,
+    });
   });
 
   it("TST-01-T-1 search page switches between list and grid", async () => {
@@ -301,7 +493,7 @@ describe("SearchPage", () => {
 
     it("keeps the number of pages loaded in the URL", async () => {
       vi.mocked(searchBooks)
-        .mockResolvedValueOnce({ books: [DUNE], total: 3 })
+        .mockResolvedValueOnce({ books: [DUNE], total: 3, hasMore: true })
         .mockResolvedValueOnce({ books: [EMMA], total: 3 });
       renderSearchWithUrl("/search?q=dune");
 
@@ -334,11 +526,15 @@ describe("SearchPage", () => {
       ).toBeInTheDocument();
       expect(searchBooks).toHaveBeenCalledWith("dune", expect.anything(), {
         genre: [],
+        excludeGenre: [],
+        excludeWarning: [],
         language: "",
         year: "",
       });
       expect(searchBooks).toHaveBeenCalledWith("dune", expect.anything(), {
         genre: [],
+        excludeGenre: [],
+        excludeWarning: [],
         language: "",
         year: "",
         page: 2,
@@ -348,7 +544,7 @@ describe("SearchPage", () => {
 
     it("shows the next page below the first", async () => {
       vi.mocked(searchBooks)
-        .mockResolvedValueOnce({ books: [DUNE], total: 2 })
+        .mockResolvedValueOnce({ books: [DUNE], total: 2, hasMore: true })
         .mockResolvedValueOnce({ books: [DUNE, EMMA], total: 2 });
       renderSearch("/search?q=dune&language=English");
 
@@ -362,6 +558,8 @@ describe("SearchPage", () => {
       ).toBeInTheDocument();
       expect(searchBooks).toHaveBeenLastCalledWith("dune", expect.anything(), {
         genre: [],
+        excludeGenre: [],
+        excludeWarning: [],
         language: "English",
         year: "",
         page: 2,
@@ -379,7 +577,7 @@ describe("SearchPage", () => {
 
     it("keeps the results when the next page fails", async () => {
       vi.mocked(searchBooks)
-        .mockResolvedValueOnce({ books: [DUNE], total: 2 })
+        .mockResolvedValueOnce({ books: [DUNE], total: 2, hasMore: true })
         .mockRejectedValueOnce(new Error("Unable to load books."));
       renderSearch("/search?q=dune");
 
@@ -399,7 +597,7 @@ describe("SearchPage", () => {
     it("loads one next page at a time", async () => {
       let finishPage!: () => void;
       vi.mocked(searchBooks)
-        .mockResolvedValueOnce({ books: [DUNE], total: 3 })
+        .mockResolvedValueOnce({ books: [DUNE], total: 3, hasMore: true })
         .mockImplementationOnce(
           () =>
             new Promise((resolve) => {
@@ -442,9 +640,73 @@ describe("SearchPage", () => {
       expect(await screen.findByText("Search URL ?q=dune")).toBeInTheDocument();
     });
 
+    it("SRC-05-T-3 continues after an empty warning-filtered page", async () => {
+      vi.mocked(searchBooks)
+        .mockResolvedValueOnce({
+          books: [],
+          total: 100,
+          hasMore: true,
+          totalIsExact: false,
+        })
+        .mockResolvedValueOnce({
+          books: [{ ...DUNE, warningStatus: "not_found" }],
+          total: 100,
+          hasMore: false,
+          totalIsExact: false,
+        });
+      renderSearchWithUrl("/search?q=dune");
+
+      await screen.findByText("No books to show from the pages checked.");
+      await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+      expect(await screen.findByText("Dune")).toBeInTheDocument();
+      expect(
+        screen.getByText("Showing 1 result after warning filtering."),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Some books have missing or unchecked warning information.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/of 100 results/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Show more" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("SRC-05-T-3 restores filtered pages and their warning status", async () => {
+      vi.mocked(searchBooks)
+        .mockResolvedValueOnce({
+          books: [],
+          total: 100,
+          hasMore: true,
+          totalIsExact: false,
+        })
+        .mockResolvedValueOnce({
+          books: [{ ...EMMA, warningStatus: "not_checked" }],
+          total: 100,
+          hasMore: false,
+          totalIsExact: false,
+        });
+      renderSearchWithUrl("/search?q=emma&page=2");
+
+      expect(await screen.findByText("Emma")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Some books have missing or unchecked warning information.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        vi.mocked(searchBooks).mock.calls.map((call) => call[2]?.page ?? 1),
+      ).toEqual([1, 2]);
+      expect(
+        screen.queryByRole("button", { name: "Show more" }),
+      ).not.toBeInTheDocument();
+    });
+
     it("starts over for a new search", async () => {
       vi.mocked(searchBooks)
-        .mockResolvedValueOnce({ books: [DUNE], total: 2 })
+        .mockResolvedValueOnce({ books: [DUNE], total: 2, hasMore: true })
         .mockResolvedValueOnce({ books: [EMMA], total: 2 })
         .mockResolvedValueOnce({ books: [EMMA], total: 1 });
       renderSearch("/search?q=dune");
@@ -461,6 +723,8 @@ describe("SearchPage", () => {
       ).toBeInTheDocument();
       expect(searchBooks).toHaveBeenLastCalledWith("emma", expect.anything(), {
         genre: [],
+        excludeGenre: [],
+        excludeWarning: [],
         language: "",
         year: "",
       });
@@ -793,7 +1057,16 @@ describe("SearchPage", () => {
       const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
         Promise.resolve(
           init?.method === "POST"
-            ? jsonResponse({ id: 9, userId: 1, bookKey: "/works/OL1W" }, 201)
+            ? jsonResponse(
+                {
+                  id: 9,
+                  userId: 1,
+                  bookKey: "/works/OL1W",
+                  readingStatus: "to_be_read",
+                  createdAt: "2026-01-01",
+                },
+                201,
+              )
             : jsonResponse({ books }),
         ),
       );

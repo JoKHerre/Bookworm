@@ -17,6 +17,8 @@ export interface SavedBookCardData {
 interface Props {
   book: SavedBookCardData;
   rating?: number;
+  noteCount?: number;
+  onViewNotes?: () => void;
   removeFrom: "library" | "collection";
   onViewBook: () => void;
   onReadingStatusChange: (status: ReadingStatus) => void;
@@ -32,6 +34,8 @@ interface Props {
 export default function SavedBookCard({
   book,
   rating,
+  noteCount,
+  onViewNotes,
   removeFrom,
   onViewBook,
   onReadingStatusChange,
@@ -81,6 +85,16 @@ export default function SavedBookCard({
           <p>{book.details?.authors?.join(", ") || "Author unavailable"}</p>
         )}
         {rating !== undefined && <StarDisplay rating={rating} />}
+        {noteCount !== undefined && noteCount > 0 && onViewNotes && (
+          <button
+            className="saved-book-notes"
+            type="button"
+            onClick={onViewNotes}
+            aria-label={`View ${noteCount} ${noteCount === 1 ? "note" : "notes"} for ${title}`}
+          >
+            {noteCount} {noteCount === 1 ? "note" : "notes"}
+          </button>
+        )}
       </div>
       <div className="saved-book-card-status">
         <select

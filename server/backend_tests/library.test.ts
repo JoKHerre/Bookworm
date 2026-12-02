@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import type { LibraryResponse } from "../../shared/library.ts";
 import { after, before, test } from "node:test";
 import {
   assertTestDatabaseUrl,
   createTestBookKey,
   eq,
   startTestServer,
+  stubUnmergedWorks,
 } from "./test-utils.ts";
 
 assertTestDatabaseUrl();
@@ -12,7 +14,7 @@ assertTestDatabaseUrl();
 // load db connection, schema, session helpers, library router, and drizzle eq helper
 const [
   { db, pool },
-  { savedBooks, users },
+  { bookNotes, savedBooks, users },
   { createSession, generateSessionToken },
   { createApp },
 ] = await Promise.all([
@@ -26,6 +28,7 @@ const [
 const createdUserIds = new Set<number>();
 let emailCounter = 0;
 let closeServer: () => Promise<void>;
+let restoreFetch: () => void;
 let baseUrl: string;
 
 // insert a temporary user with a unique email and a placeholder password hash, then return new user's ID and a session token
@@ -108,11 +111,13 @@ async function rowsForBook(bookKey: string) {
 
 // before tests, create an express app with the necessary installations
 before(async () => {
+  restoreFetch = stubUnmergedWorks();
   ({ baseUrl, close: closeServer } = await startTestServer(createApp()));
 });
 
 // after tests, close the server and db connection, and delete any remaining test users
 after(async () => {
+  restoreFetch();
   try {
     await closeServer();
   } finally {
@@ -157,6 +162,7 @@ test("COL-01-T-3 saves a book for the signed-in user", async () => {
     "bookKey",
     "createdAt",
     "id",
+    "readingStatus",
     "userId",
   ]);
   assert.equal(body.id > 0, true);
@@ -364,6 +370,7 @@ test("COL-02-T-2 includes reading status in the signed-in user's library", async
     "bookKey",
     "createdAt",
     "id",
+    "noteCount",
     "readingStatus",
   ]);
   assert.equal(data.books[0]?.id, savedBook.id);
@@ -569,4 +576,96 @@ test("COL-02-T-3 returns not found for a missing saved book", async () => {
     error: "Book not found in your library",
   });
   assert.equal((await rowsForBook(savedBook.bookKey)).length, 0);
+});
+
+// COL-08-T-3: counts are numeric and scoped by both owner and work key.
+test("COL-08-T-3 returns accurate private library note counts", async () => {
+  const first = await createSignedInUser();
+  const second = await createSignedInUser();
+  const shared = createTestBookKey();
+  await postBook({ bookKey: shared }, first.token);
+  await postBook({ bookKey: shared }, second.token);
+  const empty = await createSavedBook(first.token);
+  const unsaved = createTestBookKey();
+  await db.insert(bookNotes).values([
+    { userId: first.id, bookKey: shared, content: "One" },
+    { userId: first.id, bookKey: shared, content: "Two" },
+    { userId: second.id, bookKey: shared, content: "Other owner" },
+    { userId: first.id, bookKey: unsaved, content: "Not in library" },
+  ]);
+  const response = await getLibrary(first.token);
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as LibraryResponse;
+  assert.equal(body.books.length, 2);
+  for (const row of body.books) {
+    assert.deepEqual(Object.keys(row).sort(), [
+      "bookKey",
+      "createdAt",
+      "id",
+      "noteCount",
+      "readingStatus",
+    ]);
+    assert.equal(typeof row.noteCount, "number");
+    assert.equal(row.noteCount, row.bookKey === shared ? 2 : 0);
+    assert.equal(row.readingStatus, "to_be_read");
+    assert.ok(Number.isFinite(Date.parse(row.createdAt)));
+  }
+  assert.equal(
+    body.books.find((row) => row.bookKey === empty.bookKey)?.noteCount,
+    0,
+  );
+  assert.ok(!body.books.some((row) => row.bookKey === unsaved));
+  const other = (await (
+    await getLibrary(second.token)
+  ).json()) as LibraryResponse;
+  assert.equal(other.books.length, 1);
+  assert.equal(other.books[0]?.noteCount, 1);
+  assert.equal((await getLibrary()).status, 401);
+});
+
+test("COL-08-T-3 updates counts after note and library changes", async () => {
+  const user = await createSignedInUser();
+  const book = await createSavedBook(user.token);
+  const notesRequest = (method: string, path: string, body?: unknown) =>
+    fetch(`${baseUrl}/api/notes${path}`, {
+      method,
+      headers: {
+        cookie: `session=${user.token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  async function checkCount(expected: number) {
+    const response = await getLibrary(user.token);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as LibraryResponse;
+    assert.equal(body.books.length, 1);
+    assert.equal(body.books[0]?.noteCount, expected);
+  }
+  await checkCount(0);
+  const created = await notesRequest("POST", "", {
+    bookKey: book.bookKey,
+    content: "Thought",
+  });
+  assert.equal(created.status, 201);
+  const note = (await created.json()) as { id: number };
+  await checkCount(1);
+  assert.equal(
+    (await notesRequest("PATCH", `/${note.id}`, { content: "Edited" })).status,
+    200,
+  );
+  await checkCount(1);
+  assert.equal((await deleteBook(book.id, user.token)).status, 204);
+  assert.equal(
+    ((await (await getLibrary(user.token)).json()) as LibraryResponse).books
+      .length,
+    0,
+  );
+  assert.equal(
+    (await postBook({ bookKey: book.bookKey }, user.token)).status,
+    201,
+  );
+  await checkCount(1);
+  assert.equal((await notesRequest("DELETE", `/${note.id}`)).status, 204);
+  await checkCount(0);
 });

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import type { AuthLocationState } from "../routes";
 import { useAuth } from "../auth/useAuth";
+import { SCPL_BRANCHES } from "../../shared/branches";
+import { useHomeBranch } from "../library/useHomeBranch";
 import "./Header.css";
 
 function Header() {
@@ -9,6 +11,7 @@ function Header() {
   const location = useLocation();
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [branch, setBranch] = useHomeBranch();
   // after logging in, come back to the page the user was on
   const loginState: AuthLocationState = { from: location };
   // collection pages and import are part of the library section
@@ -40,6 +43,18 @@ function Header() {
       </Link>
 
       <nav className="main-nav" aria-label="Main navigation">
+        <select
+          value={branch}
+          onChange={(e) => setBranch(e.target.value)}
+          aria-label="Home branch"
+        >
+          <option value="">All branches</option>
+          {SCPL_BRANCHES.map((b) => (
+            <option key={b} value={b}>
+              {b}
+            </option>
+          ))}
+        </select>
         <NavLink to="/search">Discover</NavLink>
         <Link to="/personal-library" aria-current={libraryCurrent}>
           My Library

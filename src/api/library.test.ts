@@ -110,6 +110,17 @@ describe("api/library", () => {
   });
 
   it("IMP-01-T-5 importBooks maps failures", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse({ error: "Internal server error" }, 502),
+        ),
+    );
+    await expect(importBooks(["/works/OL1W"])).rejects.toThrow(
+      "Could not import these books. Please try again.",
+    );
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 401)));
     await expect(importBooks(["/works/OL1W"])).rejects.toThrow(
       "Your session has expired. Please log in again.",
@@ -138,4 +149,22 @@ describe("api/library", () => {
       );
     }
   });
+});
+
+it("COL-08-T-3 keeps note counts in the library response", async () => {
+  const { getLibrary } = await import("./library");
+  const books = [
+    {
+      id: 1,
+      bookKey: "/works/OL1W",
+      readingStatus: "finished",
+      createdAt: "2026-01-01",
+      noteCount: 3,
+    },
+  ];
+  const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ books }));
+  vi.stubGlobal("fetch", fetchMock);
+  const signal = new AbortController().signal;
+  await expect(getLibrary(signal)).resolves.toEqual({ books });
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/library", { signal });
 });

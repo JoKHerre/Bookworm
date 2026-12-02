@@ -108,18 +108,60 @@ export function useSavedBooks() {
     [],
   );
 
-  // merge, so a save that finished while the library loaded isn't lost
+  // Local writes, numbered so a library load can tell which finished after it
+  // started. They belong to one user and start over when the user changes.
+  const mutations = useRef({
+    userId,
+    version: 0,
+    books: new Map<string, { version: number; book: SavedBook }>(),
+  });
+  const mutationsFor = useCallback((forUser: number) => {
+    if (mutations.current.userId !== forUser) {
+      mutations.current = { userId: forUser, version: 0, books: new Map() };
+    }
+    return mutations.current;
+  }, []);
+
+  const recordSavedBook = useCallback(
+    (forUser: number, book: SavedBook) => {
+      if (activeUserRef.current !== forUser) return;
+      const log = mutationsFor(forUser);
+      for (const [key, mutation] of log.books)
+        if (mutation.book.id === book.id) log.books.delete(key);
+      log.books.set(book.bookKey, { version: ++log.version, book });
+      updateForUser(forUser, (prev) => {
+        const next = new Map(prev.saved);
+        for (const [key, existing] of next)
+          if (existing.id === book.id) next.delete(key);
+        return { ...prev, saved: next.set(book.bookKey, book) };
+      });
+    },
+    [mutationsFor, updateForUser],
+  );
+
+  // Replace reconciled server rows, but preserve local writes that finished
+  // after this request began. A merge alone would retain retired alias rows.
   const loadLibrary = useCallback(
-    (forUser: number, signal?: AbortSignal) =>
-      getLibrary(signal).then(({ books }) => {
-        if (signal?.aborted || activeUserRef.current !== forUser) return;
-        updateForUser(forUser, (prev) => {
-          const next = new Map(prev.saved);
-          for (const book of books) next.set(book.bookKey, book);
-          return { ...prev, saved: next };
-        });
-      }),
-    [updateForUser],
+    async (forUser: number, signal?: AbortSignal) => {
+      const startedAt = mutationsFor(forUser).version;
+      const { books } = await getLibrary(signal);
+      if (signal?.aborted || activeUserRef.current !== forUser) return;
+      updateForUser(forUser, (prev) => {
+        const next = new Map<string, SavedBook>(
+          books.map((book) => [book.bookKey, book]),
+        );
+        for (const { version, book } of mutationsFor(forUser).books.values()) {
+          if (version <= startedAt) continue;
+          const serverBook = books.find((row) => row.id === book.id);
+          const currentBook = serverBook
+            ? { ...book, bookKey: serverBook.bookKey }
+            : book;
+          next.set(currentBook.bookKey, currentBook);
+        }
+        return { ...prev, saved: next };
+      });
+    },
+    [mutationsFor, updateForUser],
   );
 
   useEffect(() => {
@@ -165,15 +207,12 @@ export function useSavedBooks() {
       setError(forUser, bookKey, "");
       try {
         const book = await requestSave(bookKey);
-        updateForUser(forUser, (prev) => ({
-          ...prev,
-          saved: new Map(prev.saved).set(bookKey, {
-            id: book.id,
-            bookKey,
-            readingStatus: "to_be_read",
-            createdAt: book.createdAt,
-          }),
-        }));
+        recordSavedBook(forUser, {
+          id: book.id,
+          bookKey: book.bookKey,
+          readingStatus: book.readingStatus,
+          createdAt: book.createdAt,
+        });
       } catch (err) {
         // already saved elsewhere: pick up that copy instead of an error
         if (err instanceof ApiRequestError && err.status === 409) {
@@ -186,6 +225,7 @@ export function useSavedBooks() {
               fallback: "Could not save this book.",
               byStatus: {
                 401: "Your session has expired. Please log in again.",
+                502: "Could not save this book. Please try again.",
               },
               useServerMessage: true,
             }),
@@ -195,7 +235,7 @@ export function useSavedBooks() {
         setBusy(forUser, bookKey, false);
       }
     },
-    [userId, loginToFinish, loadLibrary, setBusy, setError, updateForUser],
+    [userId, loginToFinish, loadLibrary, setBusy, setError, recordSavedBook],
   );
 
   usePendingAction("pendingSave", save);
@@ -210,17 +250,11 @@ export function useSavedBooks() {
     if (!book) return;
     setBusy(forUser, bookKey, true);
     setError(forUser, bookKey, "");
-    updateForUser(forUser, (prev) => ({
-      ...prev,
-      saved: new Map(prev.saved).set(bookKey, { ...book, readingStatus }),
-    }));
+    recordSavedBook(forUser, { ...book, readingStatus });
     try {
       await requestReadingStatus(book.id, readingStatus);
     } catch (err) {
-      updateForUser(forUser, (prev) => ({
-        ...prev,
-        saved: new Map(prev.saved).set(bookKey, book),
-      }));
+      recordSavedBook(forUser, book);
       setError(
         forUser,
         bookKey,
@@ -235,15 +269,8 @@ export function useSavedBooks() {
 
   function rememberSavedBook(book: SavedBook) {
     if (userId === undefined) return;
-    updateForUser(userId, (prev) => {
-      const nextErrors = { ...prev.errors };
-      delete nextErrors[book.bookKey];
-      return {
-        ...prev,
-        saved: new Map(prev.saved).set(book.bookKey, book),
-        errors: nextErrors,
-      };
-    });
+    recordSavedBook(userId, book);
+    setError(userId, book.bookKey, "");
   }
 
   return { saved, busyKeys, errors, save, setReadingStatus, rememberSavedBook };

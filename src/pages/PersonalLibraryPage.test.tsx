@@ -1,7 +1,14 @@
 import userEvent from "@testing-library/user-event";
-import { act, screen, waitFor, within } from "@testing-library/react";
-import { Route, Routes } from "react-router";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router";
+import { AuthContext, type AuthContextValue } from "../auth/useAuth";
 import type { BookDetails } from "../../shared/books";
 import { jsonResponse, renderWithProviders } from "../test/renderWithProviders";
 import PersonalLibraryPage, { UNDO_REMOVE_MS } from "./PersonalLibraryPage";
@@ -12,6 +19,7 @@ interface Fixture {
   title: string;
   tags: string[] | null; // null: details fail to load
   readingStatus?: string;
+  noteCount?: number;
 }
 
 const FIXTURES: Fixture[] = [
@@ -48,6 +56,7 @@ function stubApi(
           bookKey: f.bookKey,
           createdAt: "2026-01-01T00:00:00Z",
           readingStatus: f.readingStatus ?? "to_be_read",
+          noteCount: f.noteCount ?? 0,
         })),
       });
     }
@@ -759,4 +768,160 @@ describe("PersonalLibraryPage", () => {
       await screen.findByRole("heading", { name: "Book details" }),
     ).toBeInTheDocument();
   });
+});
+
+function NotesDestination() {
+  const location = useLocation();
+  return (
+    <p>
+      {location.pathname}
+      {location.hash} · {(location.state as { backLabel: string }).backLabel}
+    </p>
+  );
+}
+
+it("COL-08-T-3 navigates from library counts to current book notes", async () => {
+  const fetchMock = stubApi([{ ...FIXTURES[0]!, noteCount: 3 }]);
+  renderWithProviders(
+    <Routes>
+      <Route path="/personal-library" element={<PersonalLibraryPage />} />
+      <Route path="/books/*" element={<NotesDestination />} />
+    </Routes>,
+    { route: "/personal-library", user: { id: 1, email: "one@example.test" } },
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "View 3 notes for Dune" }),
+  );
+  expect(
+    screen.getByText("/books/works/OL1W#my-notes · Back to My Library"),
+  ).toBeInTheDocument();
+  expect(
+    fetchMock.mock.calls.some(([url]) => url.startsWith("/api/notes")),
+  ).toBe(false);
+});
+
+it("COL-08-T-3 refreshes library counts without stale ownership", async () => {
+  let count = 1;
+  const obsolete = deferredResponse();
+  let nextIsObsolete = false;
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url === "/api/library") {
+      if (nextIsObsolete) {
+        nextIsObsolete = false;
+        return obsolete.promise;
+      }
+      return jsonResponse({
+        books: [
+          {
+            id: 1,
+            bookKey: "/works/OL1W",
+            readingStatus: "to_be_read",
+            createdAt: "2026-01-01",
+            noteCount: count,
+          },
+        ],
+      });
+    }
+    if (url.startsWith("/api/books/details"))
+      return jsonResponse({
+        key: "/works/OL1W",
+        title: "Dune",
+        authors: [],
+        tags: [],
+      });
+    if (url === "/api/ratings") return jsonResponse({ ratings: [] });
+    return jsonResponse({ collections: [] });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const ui = (id: number) => (
+    <AuthContext
+      value={
+        {
+          user: { id, email: `${id}@example.test` },
+          loading: false,
+          sessionExpired: false,
+          login: vi.fn(),
+          register: vi.fn(),
+          logout: vi.fn(),
+        } satisfies AuthContextValue
+      }
+    >
+      <MemoryRouter>
+        <PersonalLibraryPage />
+      </MemoryRouter>
+    </AuthContext>
+  );
+  const first = render(ui(1));
+  expect(
+    await screen.findByRole("button", { name: "View 1 note for Dune" }),
+  ).toBeInTheDocument();
+  first.unmount();
+  count = 2;
+  nextIsObsolete = true;
+  const second = render(ui(1));
+  // Logging out leaves the protected route before another account can log in.
+  second.unmount();
+  render(ui(2));
+  expect(
+    await screen.findByRole("button", { name: "View 2 notes for Dune" }),
+  ).toBeInTheDocument();
+  await act(async () =>
+    obsolete.resolve(
+      jsonResponse({
+        books: [
+          {
+            id: 9,
+            bookKey: "/works/OL9W",
+            readingStatus: "finished",
+            createdAt: "2026-01-01",
+            noteCount: 99,
+          },
+        ],
+      }),
+    ),
+  );
+  expect(
+    screen.queryByRole("button", { name: /99 notes/ }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "View 2 notes for Dune" }),
+  ).toBeInTheDocument();
+  expect(
+    fetchMock.mock.calls.some(([url]) => url.startsWith("/api/notes")),
+  ).toBe(false);
+});
+
+function ReturnFromNotes() {
+  const navigate = useNavigate();
+  return <button onClick={() => void navigate(-1)}>Back to My Library</button>;
+}
+
+it("COL-08-T-3 reloads counts when returning from book notes", async () => {
+  const fixture = { ...FIXTURES[0]!, noteCount: 1 };
+  stubApi([fixture]);
+  renderWithProviders(
+    <Routes>
+      <Route path="/personal-library" element={<PersonalLibraryPage />} />
+      <Route path="/books/*" element={<ReturnFromNotes />} />
+    </Routes>,
+    { route: "/personal-library", user: { id: 1, email: "one@example.test" } },
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "View 1 note for Dune" }),
+  );
+  fixture.noteCount = 2;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Back to My Library" }),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "View 2 notes for Dune" }),
+  );
+  fixture.noteCount = 0;
+  await userEvent.click(
+    screen.getByRole("button", { name: "Back to My Library" }),
+  );
+  await screen.findByText("Dune");
+  expect(
+    screen.queryByRole("button", { name: /View \d+ notes? for/ }),
+  ).not.toBeInTheDocument();
 });
