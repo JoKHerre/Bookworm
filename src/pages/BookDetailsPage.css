@@ -146,6 +146,33 @@
   font-size: 0.85rem;
 }
 
+.home-branch-status {
+  padding-top: 24px;
+  border-top: 1px solid var(--tan);
+  min-width: 0;
+}
+
+.home-branch-status h2 {
+  margin: 0 0 8px;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--olive);
+}
+
+.home-branch-status p {
+  margin: 0;
+}
+
+.home-branch-status [role="status"] {
+  font-weight: 600;
+}
+
+.home-branch-note {
+  margin-top: 6px;
+  font-size: 0.875rem;
+  color: var(--olive-text-secondary);
+}
+
 .save-library-button {
   max-width: 100%;
   padding: 11px 18px;

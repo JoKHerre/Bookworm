@@ -1,34 +1,58 @@
 import { useSyncExternalStore } from "react";
+import { isBranchName } from "../../shared/branches";
 
 const KEY = "homeBranch";
 const listeners = new Set<() => void>();
-// used when the browser blocks storage, so the choice lasts until a reload
+// used only when the browser blocks storage, so the choice lasts until a reload
 let unsaved = "";
 
-function read() {
+function normalizeBranch(value: string | null): string {
+  return value && isBranchName(value) ? value : "";
+}
+
+function read(): string {
   try {
-    return localStorage.getItem(KEY) ?? "";
+    return normalizeBranch(localStorage.getItem(KEY));
   } catch {
     return unsaved;
   }
 }
 
+function notify() {
+  listeners.forEach((listener) => listener());
+}
+
+function onStorage(event: StorageEvent) {
+  if (event.key === KEY || event.key === null) {
+    notify();
+  }
+}
+
 function subscribe(listener: () => void) {
+  if (listeners.size === 0 && typeof window !== "undefined") {
+    window.addEventListener("storage", onStorage);
+  }
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0 && typeof window !== "undefined") {
+      window.removeEventListener("storage", onStorage);
+    }
+  };
 }
 
 export function useHomeBranch() {
   const branch = useSyncExternalStore(subscribe, read);
 
   function setBranch(next: string) {
-    unsaved = next;
+    const value = normalizeBranch(next);
     try {
-      localStorage.setItem(KEY, next);
+      localStorage.setItem(KEY, value);
+      unsaved = "";
     } catch {
-      // keep the unsaved choice
+      unsaved = value;
     }
-    listeners.forEach((listener) => listener());
+    notify();
   }
 
   return [branch, setBranch] as const;

@@ -34,8 +34,34 @@ describe("Header", () => {
     renderWithProviders(<Header />);
     const select = screen.getByRole("combobox", { name: "Home branch" });
 
+    expect(select).toHaveValue("");
     await userEvent.selectOptions(select, "Felton");
     expect(select).toHaveValue("Felton");
+  });
+
+  it("ignores unrecognized home branch values in storage", () => {
+    localStorage.setItem("homeBranch", "Old Closed Branch");
+    renderWithProviders(<Header />);
+    expect(screen.getByRole("combobox", { name: "Home branch" })).toHaveValue(
+      "",
+    );
+  });
+
+  it("updates the home branch when storage changes in another tab", () => {
+    renderWithProviders(<Header />);
+    const select = screen.getByRole("combobox", { name: "Home branch" });
+    expect(select).toHaveValue("");
+
+    localStorage.setItem("homeBranch", "Downtown");
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "homeBranch",
+          newValue: "Downtown",
+        }),
+      );
+    });
+    expect(select).toHaveValue("Downtown");
   });
 
   it("TST-01-T-1 header when signed out", () => {

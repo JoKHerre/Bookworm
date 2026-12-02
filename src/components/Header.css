@@ -28,8 +28,9 @@
 /* arrange navigation links */
 .main-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 20px;
+  gap: 12px 20px;
   margin-left: auto;
 }
 
@@ -127,7 +128,6 @@
 }
 
 @media (max-width: 500px) {
-  /* 12px keeps the logo and nav on one row at 375px wide */
   .site-header {
     gap: 12px;
     padding-block: 10px;
@@ -138,7 +138,7 @@
   }
 
   .main-nav {
-    gap: 12px;
+    gap: 8px 12px;
   }
 
   .main-nav a,
