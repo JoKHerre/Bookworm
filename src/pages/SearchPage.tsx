@@ -574,7 +574,7 @@ function SearchPage() {
                     }
                   >
                     {name !== "genre" && "Exclude "}
-                    {label} <span aria-hidden="true">x</span>
+                    {label} <span aria-hidden="true">×</span>
                   </button>
                 </li>
               )),
@@ -685,8 +685,7 @@ function SearchPage() {
               ) : (
                 <>
                   Showing {visibleBooks.length}{" "}
-                  {visibleBooks.length === 1 ? "result" : "results"} after
-                  warning filtering.
+                  {visibleBooks.length === 1 ? "result" : "results"}
                 </>
               )}
             </p>

@@ -420,9 +420,7 @@ describe("SearchPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     await screen.findByText("Emma");
-    expect(
-      screen.getByText("Showing 1 result after warning filtering."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 result")).toBeInTheDocument();
     expect(
       screen.getByText(
         "Some books have missing or unchecked warning information.",
@@ -660,9 +658,7 @@ describe("SearchPage", () => {
       await userEvent.click(screen.getByRole("button", { name: "Show more" }));
 
       expect(await screen.findByText("Dune")).toBeInTheDocument();
-      expect(
-        screen.getByText("Showing 1 result after warning filtering."),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Showing 1 result")).toBeInTheDocument();
       expect(
         screen.getByText(
           "Some books have missing or unchecked warning information.",
